@@ -2,7 +2,7 @@
 
 Adds 2 to 4 player **local** co-op (one PC, one controller or instrument per player) to Stage Tour's Tour Mode by reusing the game's existing local band system. No online play. Co-op runs never submit to leaderboards.
 
-**Status:** Phase 3 (MVP co-op gigs, plugin 0.3.6), fixes from the 0.3.5 test, waiting for the next test. The research loggers from Phases 1–2 are still included. See [PROGRESS.md](PROGRESS.md) and [PLAN.md](PLAN.md).
+**Status:** Phase 3 (MVP co-op gigs, plugin 0.3.7). 0.3.6 tested fine: fail rule, band fail, score and Tour advance all work. 0.3.7 moves the challenge cards to the top. The research loggers from Phases 1–2 are still included. See [PROGRESS.md](PROGRESS.md) and [PLAN.md](PLAN.md).
 
 ## Requirements
 
@@ -85,10 +85,10 @@ After the first run, edit `BepInEx/config/stagetour.coop.tourmode.cfg`:
 | Coop | ChallengesOffsetX / ChallengesOffsetY | 40 / 40 | Distance of the challenges panel from the left and top edges of the screen |
 | Coop | ChallengesScale | 1 | Size of the challenges panel in co-op gigs (1 = the game's size) |
 | Coop | Achievements | true | Let achievements run after a co-op gig. False skips them in co-op gigs |
-| Coop | OutMeterNoGain | true | Also set an out player's meter to "failed" so it shouldn't refill at all (0.3.6, untested). False keeps only the per-frame reset to zero, which flickers |
+| Coop | OutMeterNoGain | true | Also set an out player's meter to "failed" so it doesn't refill at all (works since 0.3.6). False keeps only the per-frame reset to zero, which flickers |
 | Hooks | `<PatchClassName>` | true | One switch per hook (e.g. `Tour_NextGameState`). Turn one off to rule it out after a crash; see HOOKS.md |
 
-## Playing Tour co-op (plugin 0.3.6, MVP)
+## Playing Tour co-op (plugin 0.3.7, MVP)
 
 1. **Keep the game offline** (not logged in; "Authorization failed" is fine). Co-op switches itself off while the game is logged in, so co-op scores can never reach a leaderboard.
 2. Start or continue a Tour with player 1 as usual.
@@ -101,9 +101,9 @@ After the first run, edit `BepInEx/config/stagetour.coop.tourmode.cfg`:
 
 If anything goes wrong at gig launch, the mod removes players 2–4 and the gig runs solo. The log line `coop_fallback_solo` says why. To turn co-op off, set `[Coop] Enabled = false`.
 
-### Phase 3 test checklist (plugin 0.3.6)
+### Phase 3 test checklist (plugin 0.3.7)
 
-Build and deploy 0.3.6 first (see above). Keep the game offline. Tick each line and note anything odd (what you saw, which player, roughly when).
+Build and deploy 0.3.7 first (see above). Keep the game offline. Tick each line and note anything odd (what you saw, which player, roughly when).
 
 **Joining**
 - [ ] Join a second guitar on the Tour timeline. No "single player only" dialog; the player stays joined.
@@ -129,7 +129,7 @@ Build and deploy 0.3.6 first (see above). Keep the game offline. Tick each line 
 - [ ] The results screen and the Tour timeline after the gig look normal; you can pick the next gig.
 
 **HUD**
-- [ ] The challenge cards sit in the top-left corner (0.3.5: middle-left) and cover no highway. If it's in a bad spot, change `[Coop] ChallengesOffsetX/Y`.
+- [ ] The challenge cards sit in the top-left corner (0.3.5 and 0.3.6: middle-left) and cover no highway. If it's in a bad spot, change `[Coop] ChallengesOffsetX/Y`.
 - [ ] Play 2–3 gigs in a row as a band, including the shop between gigs.
 
 **Safety**

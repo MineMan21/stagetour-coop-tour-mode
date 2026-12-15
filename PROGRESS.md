@@ -7,7 +7,7 @@
 | 0. Recon | Done. See [RECON.md](RECON.md) |
 | 1. Map Tour Mode at runtime | Done, signed off 2026-12-15. Logger 0.1.1 works on the native Linux build. [TOUR_MODEL.md](TOUR_MODEL.md) is built from three real sessions: 4 gigs, the shop, a boss, a venue change, a run lost to a fail, and the single-player enforcement |
 | 2. Map local band play | Done, reviewed 2026-12-15. [BAND_MODEL.md](BAND_MODEL.md). The human chose approach A (decisions below) |
-| 3. MVP co-op gigs | In progress. 0.3.1 (with the xref dump off): the first real 2-player Tour gig ran. 0.3.2 fixes the four issues from that test (step 4). Its main-menu Tour entry hook (C10) crashes the game (step 5); C10 and the band logger are off (steps 5–6). 0.3.4 fixes the meter refill, the Tour not advancing after a gig, and the challenges size (step 7), but crashed at boot; 0.3.5 replaces its injected MonoBehaviour (step 8). 0.3.5 works: gigs are awarded, the Tour advances, an out player stays out. 0.3.6 fixes the meter flicker, the results-screen score, the whole-band fail and the challenges position (step 9) |
+| 3. MVP co-op gigs | In progress. 0.3.1 (with the xref dump off): the first real 2-player Tour gig ran. 0.3.2 fixes the four issues from that test (step 4). Its main-menu Tour entry hook (C10) crashes the game (step 5); C10 and the band logger are off (steps 5–6). 0.3.4 fixes the meter refill, the Tour not advancing after a gig, and the challenges size (step 7), but crashed at boot; 0.3.5 replaces its injected MonoBehaviour (step 8). 0.3.5 works: gigs are awarded, the Tour advances, an out player stays out. 0.3.6 fixes the meter flicker, the results-screen score and the whole-band fail (step 9; all confirmed in step 10). 0.3.7 moves the challenge cards to the top (step 10) |
 | 4. Co-op Tour flow | Not started |
 | 5. Balance and polish | Not started |
 
@@ -294,6 +294,18 @@ Session `tour-20261215-144857.jsonl`. Boot fine (all `apply` traces, 12 co-op ho
 20. Does the whole band going out fail the Tour at once? Which step did it (`coop_band_failed.tour_failing_out_after_replay`, `coop_band_fail_out.action`)?
 21. Does the results screen show PERFORMANCE = band ÷ players and a correct PREVIOUS? Does currency change with the divided score?
 22. Does the challenges panel have a `LayoutGroup`, and are the cards now at the top left? If not, `coop_challenges_moved.layout` shows the children.
+
+### Step 10: 0.3.6 works; challenges still middle-left; 0.3.7 (2026-12-15)
+
+Session `tour-20261215-150741.jsonl`, one gig (Every Little Crumb), both players went out on purpose. The human: "all is good", except the challenge cards.
+
+19. **Answered: yes.** Guest went out at 15:08:50 (`has_failed_at_fail` true, `band_failed_flag_at_fail` false); `meter_clamp_frames` 0 at song end, so the game itself added no health once the flags were set. No side effects seen.
+20. **Answered: yes, by the replay.** Porpus went out at 15:09:00. Replaying Guest's fail took `_playerFailCount` 0 → 1, the last fail took it to 2, and the game started the Tour fail-out itself (`coop_band_fail_out.action`: none needed). `FinishSong` followed 3 s later, the Tour went to `Fail`, `FinishTour` 3 s after that — the same timing as a solo fail.
+21. **Answered (log):** band score 6,960 → 3,480 in the result; the Tour added 3,480 (`added_by_game` = `added_after_scaling`). Final score 6,960 = 3,480 × 2 (difficulty).
+22. **Answered: no LayoutGroup.** Components: `RectTransform`, `CrowdDesireProgressContainer`, `FlexLayout` (Gilzoide.FlexUi, a Yoga flexbox port). Three `CrowdDesireProgressView` children, 300×150, still unpositioned at `GameplayStart`. **0.3.7:** C11 reads the FlexLayout's direction and alignment and sets the top-to-bottom axis to start at the top (via its public setters, which relayout). Logged as `layout.flex_before` / `flex_after`.
+
+**Open question for the 0.3.7 test:**
+23. Are the challenge cards at the top left now? What were `flex_before` and `flex_after`?
 
 **Open questions for the 2-player test** (static analysis can't answer these; 1–9 from steps 1–3):
 1. Does skipping `OnPlayerFailed`/`OnPlayerRecovered` for a player who is out break anything: fail visuals on that highway, star power, or the fail-out when the whole band fails? (0.3.1: the gig went on and the meter refilled; see step 4.)

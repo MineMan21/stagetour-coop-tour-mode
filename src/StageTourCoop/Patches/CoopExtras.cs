@@ -18,6 +18,10 @@ using StageTourCoop.Logging;
 using UnityEngine;
 using UnityEngine.UI;
 using MainMenuScreen = RebirthClient.Menu.MainMenu.MainMenu;
+using FlexLayout = Gilzoide.FlexUi.FlexLayout;
+using FlexAlign = Gilzoide.FlexUi.Yoga.Align;
+using FlexDirection = Gilzoide.FlexUi.Yoga.FlexDirection;
+using FlexJustify = Gilzoide.FlexUi.Yoga.Justify;
 using TourSongResult = RebirthClient.Common.Campaign.TourSongResult;
 
 namespace StageTourCoop.Patches;
@@ -359,7 +363,8 @@ internal static class CoopExtras
         /// middle-left. The panel is 775 units tall and the cards appear centred in it, which looks
         /// like a layout group with middle alignment. If the panel has a <c>LayoutGroup</c>, align
         /// its children to the top left. Also log the panel's components and children, so the
-        /// next test shows the real layout if this guess is wrong.
+        /// next test shows the real layout if this guess is wrong. 0.3.7: it's a <c>FlexLayout</c>
+        /// (see below), not a LayoutGroup.
         /// </summary>
         private static Dictionary<string, object> AlignContentTop(RectTransform rt)
         {
@@ -376,6 +381,35 @@ internal static class CoopExtras
                     children.Add($"{c.name} active={c.gameObject.activeSelf} anchorMin={c.anchorMin} anchorMax={c.anchorMax} pivot={c.pivot} pos={c.anchoredPosition} size={c.rect.size}");
                 }
                 info["children"] = children;
+
+                // 0.3.7: the 0.3.6 test showed the panel has no Unity LayoutGroup; it uses
+                // FlexLayout (Gilzoide.FlexUi, a Yoga flexbox port). Its main axis spacing is
+                // JustifyContent, the cross axis AlignItems/AlignContent. The public setters update
+                // the layout node and schedule a relayout. Only the axis that runs top to bottom
+                // is changed, so the cards keep their width.
+                var flex = rt.GetComponent<FlexLayout>();
+                if (flex != null)
+                {
+                    var dir = flex._flexDirection;
+                    info["layout_group"] = "FlexLayout";
+                    info["flex_before"] = $"direction={dir} justify={flex._justifyContent} alignItems={flex._alignItems} alignContent={flex._alignContent}";
+                    if (dir == FlexDirection.Column)
+                    {
+                        if (flex._justifyContent != FlexJustify.FlexStart) flex.JustifyContent = FlexJustify.FlexStart;
+                    }
+                    else if (dir == FlexDirection.ColumnReverse)
+                    {
+                        if (flex._justifyContent != FlexJustify.FlexEnd) flex.JustifyContent = FlexJustify.FlexEnd;
+                    }
+                    else // Row / RowReverse: top to bottom is the cross axis
+                    {
+                        if (flex._alignItems == FlexAlign.Center || flex._alignItems == FlexAlign.FlexEnd) flex.AlignItems = FlexAlign.FlexStart;
+                        if (flex._alignContent != FlexAlign.FlexStart) flex.AlignContent = FlexAlign.FlexStart;
+                    }
+                    info["flex_after"] = $"direction={flex._flexDirection} justify={flex._justifyContent} alignItems={flex._alignItems} alignContent={flex._alignContent}";
+                    return info;
+                }
+
                 var group = rt.GetComponent<LayoutGroup>();
                 if (group == null) { info["layout_group"] = "none"; return info; }
                 info["layout_group"] = group.GetIl2CppType().Name;
