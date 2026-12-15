@@ -30,6 +30,15 @@ What the scripts produce:
 
 The scripts were tested here against a synthetic fake game folder and synthetic interop-style C#. They have **not** been run against the real game yet.
 
+### Step 1: first findings from the game machine (2026-12-15)
+
+- **Metadata:** magic `0xFAB11BAF`, version **39** (0x27). **Not encrypted.** Il2CppDumper can't read v39, so it's out; we use the interop assemblies and a recent Cpp2IL.
+- **Anti-cheat:** no EasyAntiCheat, BattlEye or similar folders or files in the game folder. `EOSSDK-Win64-Shipping.dll` is present; EOS *can* host Easy Anti-Cheat, but EAC needs its own `EasyAntiCheat/` folder and launcher, which aren't there. Still to confirm: grep the interop code for `AntiCheat`.
+- **Online stack (to avoid, not touch):** Steam (`Facepunch.Steamworks`, `steam_api64`), Epic Online Services (`EOSSDK`), Xbox GDK (`Unity.Microsoft.GDK`, `libHttpClient.GDK`, `XCurl`, `Microsoft.Xbox.Services.GDK.C.Thunks`, `XGameRuntime.Thunks`). There's also an own backend client, **`RebirthApiClient.Core.Package` / `RebirthClient.*` / `RebirthCommon.Package`**, the most likely home of leaderboard upload. Transport: `Cysharp.Net.Http.YetAnotherHttpHandler` (HTTP/2), `quiche` (QUIC), `MessagePack`, `BouncyCastle`. Crash reporting: Sentry.
+- **Input stack:** Unity Input System, plus **PlasticBand** (open-source Input System layouts for rhythm-game guitars and drums), **HIDrogen** (extra HID backend), **Minis** + RtMidi (MIDI), `SharpGameInput` (Microsoft GameInput), `libusb`. So instruments are most likely regular Input System devices. Local player and device pairing probably goes through Input System's `InputUser` / `PlayerInput`. Recon should check this.
+- **Other:** `Ninjadini.Console` (an in-game debug console, maybe useful at runtime). Async code uses `UniTask` (so expect async state-machine types around song and gig launch).
+- **Tooling:** the current ilspycmd release won't install on the .NET 8 SDK. Use ilspycmd 9.x on .NET 8, or install a newer SDK.
+
 ## Decisions and notes
 
 - **Dev box:** Ubuntu 24.04 distrobox, with .NET 8 and python3 from Ubuntu's own packages. Ubuntu was picked over Fedora because the `ubuntu:24.04` image tag and the `dotnet-sdk-8.0` package name are stable.

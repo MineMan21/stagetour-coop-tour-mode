@@ -50,7 +50,8 @@ fi
 
 # --- ilspycmd (NuGet) ---
 if [ "${SKIP_ILSPYCMD:-0}" != 1 ] && ! command -v ilspycmd >/dev/null; then
-  dotnet tool install --global ilspycmd
+  # Newest ilspycmd needs a newer SDK than .NET 8; pin a 9.x release.
+  dotnet tool install --global ilspycmd --version "${ILSPYCMD_VERSION:-9.1.0.7988}"
 fi
 
 echo

@@ -8,7 +8,7 @@ set -uo pipefail
 command -v ilspycmd >/dev/null || die "ilspycmd missing; run tools/phase0/01-get-tools.sh"
 mkdir -p "$INTEROP_SRC" "$RECON_OUT"
 
-SKIP='^(Unity|UnityEngine|System|Mono|mscorlib|netstandard|Microsoft|Il2Cppmscorlib|Il2CppSystem|Il2CppMono|__Generated)'
+SKIP='^(Unity|UnityEngine|System|Mono|mscorlib|netstandard|Microsoft|Il2Cpp|__Generated|Sentry|io\.sentry|Boxophobic|AmazingAssets|AllIn1|ColorStudio|DistantLands|MagicaCloth|MeshCombine|OmniShade|ScreenSpaceReflections|EliteSDF|BlobShadow|com\.|EZhex|Voxler|MeshExtension|material-timeline|BouncyCastle|ZLogger|ZString|Utf8String|PrimeTween)'
 ls -1 "$INTEROP_DIR" > "$RECON_OUT/interop-assemblies.txt"
 : > "$RECON_OUT/ilspycmd.log"
 for dll in "$INTEROP_DIR"/*.dll; do
