@@ -93,7 +93,7 @@ The scripts were tested here against a synthetic fake game folder and synthetic 
   - **4:** which screen appears after a gig.
   - **9:** what "Signature Sound" refers to in code.
   - Plus the new open items in TOUR_MODEL.md §2–4.
-- **Game crashes on quit:** after `Shutting down...`, the game aborts (`SIGABRT`, `terminate called after throwing an instance of 'il2cpp::vm::Thread::NativeThreadAbortException'`). It happens after the autosave and isn't known to lose progress. Unknown whether it happens without BepInEx (could be BepInEx's managed threads at IL2CPP shutdown). **Open question for the human:** quit once with `doorstop_config.ini` `enabled = false` (or without the launch option) and see whether the vanilla game logs the same.
+- **Game crashes on quit:** after `Shutting down...`, the game aborts (`SIGABRT`, `terminate called after throwing an instance of 'il2cpp::vm::Thread::NativeThreadAbortException'`). It happens after the autosave and isn't known to lose progress. Unknown whether it happens without BepInEx (could be BepInEx's managed threads at IL2CPP shutdown). That session was closed with Alt+F4. The log still shows the game's normal `Shutting down...` sequence, so Alt+F4 may or may not matter. **Next:** quit from the in-game menu and compare. Only if it still aborts, try once without BepInEx (`doorstop_config.ini` `enabled = false`).
 - **Online calls in a Tour gig:** the game tried to send gameplay analytics (`accepted=0, rejected=1`). This was rejected because the game wasn't logged in. Phase 3's upload block must also cover analytics, not only the leaderboard stream.
 
 ## Decisions and notes

@@ -95,4 +95,4 @@ Abandon from menu:
 
 1. A second controller pressed on the Tour timeline. What happens on screen, and does `campaign_remove_new_player` appear in the log?
 2. A longer run: 3 or more gigs including a shop or reward pick, ideally through to a win or a fail, so `Win`/`Fail`, the shops and `run_end` are covered.
-3. Whether the game crashes on quit without BepInEx too. Plugin 0.1.1 sessions end with a `SIGABRT` while shutting down (`NativeThreadAbortException`, after the save). Progress isn't affected. See PROGRESS.md.
+3. Whether the game crashes on quit without BepInEx too. Plugin 0.1.1 sessions end with a `SIGABRT` while shutting down (`NativeThreadAbortException`, after the save). Progress isn't affected. That session was closed with Alt+F4; quitting from the menu is the next comparison. See PROGRESS.md.
