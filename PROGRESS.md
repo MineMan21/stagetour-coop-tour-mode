@@ -72,6 +72,16 @@ The scripts were tested here against a synthetic fake game folder and synthetic 
 - **The interop code holds signatures, not logic.** The decompiled interop assemblies contain wrapper stubs that call into native code. The "13.8k unstripped" count in the BepInEx log most likely refers to Unity engine methods restored by Il2CppInterop, not game logic. So Phase 0 gives types, fields and signatures. Logic will come from runtime logging (Phase 1 and 2), Cpp2IL's analysis output, or Ghidra where needed.
 - **Evidence the metadata isn't encrypted:** BepInEx be.793 already generated the interop assemblies (with Cpp2IL), which needs readable metadata. `check_metadata.py` confirms this directly.
 
+## Known issue: guitars show up as plain controllers under Proton (2026-12-15)
+
+Reported by the human while testing. Likely causes, in the order to check:
+1. **Steam Input** wraps devices as a virtual Xbox pad, which hides that they're guitars. Turn Steam Input off for the game and retest.
+2. **HID guitars** (PS3, Wii and PS4/PS5 Rock Band guitars, and most dongles): Wine/SDL presents them as a generic gamepad. Proton's `PROTON_ENABLE_HIDRAW=0xVID/0xPID` launch option passes the raw HID device through, so PlasticBand could match it by vendor and product ID. This is unverified for guitars and may also need hidraw permissions.
+3. **Xbox 360 guitars** are not HID devices (they use the xpad driver). The game identifies them through the XInput device subtype, which Wine may not pass through. This may not be fixable under Proton.
+4. **Native Linux build:** the game ships HIDrogen with a Linux hidraw backend (`HIDrogen.Imports.Linux`), so the native build may detect guitars properly. That would mean BepInEx 6 for Linux IL2CPP instead of the Windows build. This is the human's decision.
+
+The mod's work isn't blocked: gamepads are a supported Tour instrument (`CampaignType.Gamepad`), so Phase 1 and 2 testing can use two gamepads. Once the logger runs, its `device_layout` field shows which Input System layout the game assigned to each player's device.
+
 ## Needs human decision
 
 1. **Approve the tool downloads** in `tools/phase0/01-get-tools.sh`:
