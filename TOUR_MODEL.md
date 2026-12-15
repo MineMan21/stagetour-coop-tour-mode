@@ -105,7 +105,7 @@ Leave to menu mid-run:
   - `GameplayManager` reported `player_fail_count = 1` and `is_tour_failing_out = true`.
   - `PlayerStats.failed = true`, with score 0 and currency 0.
   - The Tour went to `Fail`, and `FinishTour` followed.
-  - That gig ended after about 14 s with 0 notes hit, and Player.log shows about 400 `Pause state was not synchronized to song player properly! Fixing.` warnings. Whether it was failed in play or quit from the pause menu is **[open]**, as is whether that warning also appears without mods.
+  - That gig ended after about 14 s with 0 notes hit, and Player.log shows about 400 `Pause state was not synchronized to song player properly! Fixing.` warnings. The human confirmed it was **failed in play by hitting no notes**, so a Tour gig can be failed out in about 14 s. Whether the pause warning also appears without mods is **[open]**.
 - **Co-op impact [inferred]:**
   - **The result holds one player's stats.** Phase 3 must either fold the band's result into one `PlayerResult`, or find where the Tour reads it and feed it band totals.
   - **The carried streak and `is_tour_failing_out` are single values.** Co-op needs rules for "band streak" and "when does the band fail the Tour". These are Phase 2 questions.
