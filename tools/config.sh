@@ -20,6 +20,8 @@ REPO_DIR="$(cd "$TOOLS_DIR/.." && pwd)"
 : "${RECON_OUT:=$REPO_DIR/recon-out}"
 
 export DOTNET_CLI_TELEMETRY_OPTOUT=1
+# Let .NET 8 tools (ilspycmd 9.x) run on a newer runtime, e.g. a .NET 9 in ~/.dotnet.
+export DOTNET_ROLL_FORWARD="${DOTNET_ROLL_FORWARD:-Major}"
 export PATH="$HOME/.dotnet/tools:$PATH"
 
 die() { echo "ERROR: $*" >&2; exit 1; }

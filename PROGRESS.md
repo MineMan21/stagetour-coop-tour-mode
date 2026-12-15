@@ -4,7 +4,7 @@
 
 | Phase | Status |
 |---|---|
-| 0. Recon | **In progress.** Tooling written; waiting for the human to run it on the game machine |
+| 0. Recon | **Done, awaiting review.** See [RECON.md](RECON.md) |
 | 1. Map Tour Mode at runtime | Not started |
 | 2. Map local band play | Not started |
 | 3. MVP co-op gigs | Not started |
@@ -39,8 +39,20 @@ The scripts were tested here against a synthetic fake game folder and synthetic 
 - **Other:** `Ninjadini.Console` (an in-game debug console, maybe useful at runtime). Async code uses `UniTask` (so expect async state-machine types around song and gig launch).
 - **Tooling:** the current ilspycmd release won't install on the .NET 8 SDK. Use ilspycmd 9.x on .NET 8, or install a newer SDK.
 
+### Step 2: interop decompile and RECON.md (2026-12-15)
+
+- The human ran ilspycmd 9.1 by hand, with `DOTNET_ROLL_FORWARD=Major` because the home folder has a .NET 9 runtime in `~/.dotnet`. The result was uploaded as `interop-src.tar.gz` (2.7 MB, 2,776 files).
+- **The game code is in `RebirthClient.Common`, `RebirthClient.Scenes`, `RebirthCommon.Package` and `RebirthApiClient.Core.Package`.** Assembly-CSharp holds only third-party art scripts.
+- Tour Mode is `Campaign` in code. See RECON.md for the full map and the 10 open questions.
+- **Gap:** `RebirthCommon.Package` is missing `ResultStats` and `BaseHitLogic` (decompiler crash). To recover them, decompile per type:
+  ```bash
+  D="$GAME/BepInEx/interop/RebirthCommon.Package.dll"; for k in c s; do ilspycmd -l $k -r "$GAME/BepInEx/interop" -r "$GAME/BepInEx/core" "$D" 2>/dev/null | awk '{print $2}' | grep -E '\.(ResultStats|BaseHitLogic)$'; done
+  ```
+  then `ilspycmd -t <FullName> -r ... "$D" > <FullName>.cs` for each name it prints.
+
 ## Decisions and notes
 
+- **Tour = `Campaign`.** All Tour code uses the Campaign names (`CampaignState`, `Tour`, `TourTimelineMenu`). The docs use "Tour" for the feature and the code names for hooks.
 - **Dev box:** Ubuntu 24.04 distrobox, with .NET 8 and python3 from Ubuntu's own packages. Ubuntu was picked over Fedora because the `ubuntu:24.04` image tag and the `dotnet-sdk-8.0` package name are stable.
 - **Dumpers:** Cpp2IL (diffable-cs output) is the primary dumper. Il2CppDumper's last release supports metadata only up to v29, so the script skips it on newer metadata. If Ghidra symbol import (`script.json`) is needed for v31+ metadata, pick a tool then.
 - **The interop code holds signatures, not logic.** The decompiled interop assemblies contain wrapper stubs that call into native code. The "13.8k unstripped" count in the BepInEx log most likely refers to Unity engine methods restored by Il2CppInterop, not game logic. So Phase 0 gives types, fields and signatures. Logic will come from runtime logging (Phase 1 and 2), Cpp2IL's analysis output, or Ghidra where needed.
