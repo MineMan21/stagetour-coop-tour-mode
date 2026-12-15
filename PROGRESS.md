@@ -89,7 +89,9 @@ Proton log (Proton 11.0-3, `WINEDEBUG=+hid`):
 - SDL's gamepad copies of both were refused (`failed to create device for SDL bus device`), so there are no duplicate XInput pads.
 - The Jaguar delivers input continuously over Bluetooth (report ID 0x01, 78 bytes).
 
-With both guitars on, the Jaguar "doesn't connect at all". Since its input does reach the game, this may be the game's own join rules (e.g. testing inside Tour, where `CampaignMenuManager.RemoveNewPlayer` removes extra players) rather than Proton. Next: test the Jaguar alone, and test both in Quickplay.
+With both guitars on, the Jaguar "doesn't connect at all". Since its input does reach the game, this may be the game's own join rules (e.g. testing inside Tour, where `CampaignMenuManager.RemoveNewPlayer` removes extra players) rather than Proton. Follow-up: the Jaguar fails even alone, but **re-pairing it over Bluetooth makes it work for about one launch**, after which it stops until the next re-pair.
+
+Hypothesis: something switches the guitar's Bluetooth report mode, and the guitar stays in that mode until the Bluetooth connection resets. PlayStation-family Bluetooth devices start in a simple report mode and switch to an "enhanced" mode when a host reads certain feature reports. The failing run shows 78-byte reports with a trailing checksum. A likely trigger is Proton's own SDL: the log shows `sdl_add_device ... vid 0e6f` before Wine refuses the SDL copy. SDL's PS4 HIDAPI driver can switch Bluetooth devices to enhanced mode. Test: add `SDL_JOYSTICK_HIDAPI_PS4=0` to the launch options (then `SDL_JOYSTICK_HIDAPI=0` if that's not enough), re-pair once, and launch several times.
 
 The mod's work isn't blocked: gamepads are a supported Tour instrument (`CampaignType.Gamepad`), so Phase 1 and 2 testing can use two gamepads. Once the logger runs, its `device_layout` field shows which Input System layout the game assigned to each player's device.
 
