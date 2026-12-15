@@ -7,7 +7,7 @@
 | 0. Recon | Done. See [RECON.md](RECON.md) |
 | 1. Map Tour Mode at runtime | Done, signed off 2026-12-15. Logger 0.1.1 works on the native Linux build. [TOUR_MODEL.md](TOUR_MODEL.md) is built from three real sessions: 4 gigs, the shop, a boss, a venue change, a run lost to a fail, and the single-player enforcement |
 | 2. Map local band play | Done, reviewed 2026-12-15. [BAND_MODEL.md](BAND_MODEL.md). The human chose approach A (decisions below) |
-| 3. MVP co-op gigs | In progress. 0.3.0 tested once: joining works, gigs never start (game check in `GameplayManager.Awake`). 0.3.1 works around it; waiting for its test |
+| 3. MVP co-op gigs | In progress. 0.3.0: joining works, gigs never start (game check in `GameplayManager.Awake`). 0.3.1 works around it but crashes at the first join; bisecting (step 3) |
 | 4. Co-op Tour flow | Not started |
 | 5. Balance and polish | Not started |
 
@@ -200,6 +200,17 @@ The scripts were tested here against a synthetic fake game folder and synthetic 
   - C9 skips the dialog-close closure, so the kick is skipped on both paths. The dialog may still show.
   - New read-only `xref_dump` (`[Logging] XrefDump`): what `Awake`/`OnEnable` call and who calls `RemoveLocalPlayer`/`SpawnPlayers`. If C8 isn't enough, this shows what the check reads, without guessing.
 - Not compiled by the agent.
+
+### Step 3: 0.3.1 crashes when the first player joins at the title screen (2026-12-15)
+
+- Session `tour-20261215-134430.jsonl`: all 25 logger and 9 co-op hooks applied, and the xref dump ran at load. The first button press at the title screen crashed the game natively (Sentry/breakpad "crash has been captured"). This is a different crash from the known quit abort.
+- The crash comes **before** `InputManager.JoinPlayer`'s trace line, and Player.log stops where 0.3.0 printed `[MicAssignment] ... assigned to Guest`. So the join itself never reached the mod's hooks.
+- Not caused by the logic of C8 or C9: neither runs at the title screen (no gameplay scene, no Tour dialog). Suspects are the three new things in 0.3.1:
+  1. the xref dump. Il2CppInterop's xref database seems Windows-oriented: no call target resolved, and the addresses don't match the loaded `GameAssembly.so`;
+  2. the native detour on the `RemoveNewPlayer` dialog closure. A lambda's CallerCount is always 0, so the shared-body check can't rule out identical-code folding with another lambda;
+  3. the detour on `GameplayManager.Awake`.
+- Bisecting with config switches, no rebuild: `[Logging] XrefDump`, then `[Hooks] Coop_SkipKickOnDialogClose`, then `[Hooks] Coop_CampaignPlayerCheck`.
+- One useful fact from the dump: `GameplayManager.SpawnPlayers` has exactly one caller, inside `GameplayManager.Awake`. C8 restoring players in the `SpawnPlayers` prefix is the right place. `GameplayManager.OnPlayerAdded` has no direct callers (event handler).
 
 **Open questions for the 2-player test** (static analysis can't answer these):
 1. Does skipping `OnPlayerFailed`/`OnPlayerRecovered` for a carried player break anything: fail visuals on that highway, the band save itself, star power, or the fail-out when the whole band fails?
