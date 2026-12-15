@@ -6,7 +6,7 @@
 |---|---|
 | 0. Recon | Done. See [RECON.md](RECON.md) |
 | 1. Map Tour Mode at runtime | Done, signed off 2026-12-15. Logger 0.1.1 works on the native Linux build. [TOUR_MODEL.md](TOUR_MODEL.md) is built from three real sessions: 4 gigs, the shop, a boss, a venue change, a run lost to a fail, and the single-player enforcement |
-| 2. Map local band play | **Done, waiting for review.** [BAND_MODEL.md](BAND_MODEL.md) recommends approach A. The human picks the approach and three design rules (§8) |
+| 2. Map local band play | Done, reviewed 2026-12-15. [BAND_MODEL.md](BAND_MODEL.md). The human chose approach A (decisions below) |
 | 3. MVP co-op gigs | Not started |
 | 4. Co-op Tour flow | Not started |
 | 5. Balance and polish | Not started |
@@ -177,6 +177,13 @@ The scripts were tested here against a synthetic fake game folder and synthetic 
 
 ## Decisions and notes
 
+- **Co-op design, Phase 2 review** (2026-12-15, the human):
+  - Approach A: let joined players into the Tour's own gig launch.
+  - Every player plays at the Tour's difficulty.
+  - Quickplay fail rules: the band can save a failed player, and the run is lost only when the whole band fails.
+  - The co-op score into the Tour is scaled down so co-op isn't overpowered.
+  - Still open: how each player's instrument part is chosen.
+
 - **Target the native Linux build** (2026-12-15). Guitars work there without Proton passthrough. BepInEx needs `[Logging] UnityLogListening = false` (see README). The plugin code stays platform-neutral, so the Windows build can be supported later.
 - **Hook signature rule** (2026-12-15, after the `Tour.Initialize` crash): only hook methods whose parameters and return value are object references, primitives or enums; check `CallerCount` for shared native bodies. Recorded in HOOKS.md.
 - **Plugin references come from the game folder.** No NuGet BepInEx packages; `GameDir` comes from `GAME_DIR` or `-p:GameDir=`.
@@ -214,12 +221,6 @@ Hypothesis: something switches the guitar's Bluetooth report mode, and the guita
 The mod's work isn't blocked: gamepads are a supported Tour instrument (`CampaignType.Gamepad`), so Phase 1 and 2 testing can use two gamepads. Once the logger runs, its `device_layout` field shows which Input System layout the game assigned to each player's device.
 
 ## Needs human decision
-
-0. **Phase 2 review** (2026-12-15). Read [BAND_MODEL.md](BAND_MODEL.md) §8 and decide:
-   - the approach (A recommended)
-   - instrument and difficulty per player vs. Tour-forced
-   - fail rule: any player vs. whole band
-   - score into the Tour: band score vs. scaled
 
 1. **Approve the tool downloads** in `tools/phase0/01-get-tools.sh`:
    - Cpp2IL, newest release from github.com/SamboyCoding/Cpp2IL (Linux build). Set `CPP2IL_TAG` to pin a version.

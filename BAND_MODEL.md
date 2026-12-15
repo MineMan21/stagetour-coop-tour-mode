@@ -2,7 +2,7 @@
 
 Phase 2 deliverable: how local band play works, and where co-op can plug into a Tour gig.
 
-**Status: done, waiting for review. The human picks the integration approach (§8).**
+**Status: reviewed 2026-12-15. The human chose approach A; the decisions are at the end of §8.**
 
 Sources:
 - The interop signatures.
@@ -87,7 +87,7 @@ Tags, as in TOUR_MODEL.md:
 - No `SwapPlayerProfile` and no setter event fired in between. So the Tour writes its selection straight into the player's profile fields during launch.
 - The value stays written: the profile was still FiveFretGuitar / Hard after the run ended.
 - **[open]** whether it writes into every joined player or only slot 0. That can only be checked once a second player is let into a Tour (Phase 3).
-- **[open, minor]** The Tour's song picker fired `OnInstrumentSelected(FiveFretRhythm)` right after the song was confirmed, but the gig was played on FiveFretGuitar (`Tour._currentInstrument`). The hook's argument is probably the highlighted entry, not the confirmed choice. The human should confirm which part they picked.
+- The Tour's song picker fired `OnInstrumentSelected(FiveFretRhythm)` right after the song was confirmed. The human picked **lead** (FiveFretGuitar), and that's what the gig used (`Tour._currentInstrument`). **So `OnInstrumentSelected`'s argument is not the confirmed choice**; it's probably the highlighted entry when the menu closes. **[seen + human]** Use `Tour._currentInstrument` for the picked part.
 
 ## 6. Score and fail flow
 
@@ -150,3 +150,10 @@ Why not:
 2. **Instrument and difficulty in co-op:** each player picks their own, as in Quickplay, or everyone gets the Tour's selection.
 3. **Fail rule in co-op:** the run is lost when *any* player fails (today's Tour rule), or only when the *whole band* fails (Quickplay rule with saves).
 4. **Score into the Tour:** the band score as the game computes it (recommended, matches solo), or a scaled score so co-op isn't easier.
+
+### Decided by the human (2026-12-15)
+
+1. **Approach A.**
+2. **Difficulty: every player plays at the Tour's difficulty.** How each player's *instrument part* is chosen is still to be settled (asked separately).
+3. **Fail rule: Quickplay band rules.** A failed player can be saved by the band. The gig, and so the run, is lost only when the whole band fails.
+4. **Score: scaled down, so co-op isn't overpowered.** The exact scaling is a Phase 3 design item. Proposal: the band score divided by the number of players, as a config option.
