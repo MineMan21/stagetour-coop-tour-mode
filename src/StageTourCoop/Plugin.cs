@@ -99,12 +99,6 @@ public class Plugin : BasePlugin
         {
             int ok = 0, failed = 0, skipped = 0;
             ApplyHooks(CoopPatches.All, "Co-op", ref ok, ref failed, ref skipped);
-            if (CoopBandFailRule.Value)
-            {
-                // Holds out players' meters at zero every frame (fail rule, 0.3.4).
-                try { AddComponent<CoopTicker>(); }
-                catch (Exception e) { Log.LogWarning($"[coop] could not start the meter ticker ({e.GetType().Name}: {e.Message}); failed players may refill their meter."); }
-            }
             Log.LogInfo($"Co-op: {ok} hooks applied, {failed} failed, {skipped} off in config.");
             TourLog.Event("coop_loaded", new() { ["hooks_ok"] = ok, ["hooks_failed"] = failed, ["hooks_off"] = skipped, ["band_fail_rule"] = CoopBandFailRule.Value, ["score_divide_by_players"] = CoopScoreDivideByPlayers.Value, ["challenges_top_left"] = CoopChallengesTopLeft.Value });
         }
@@ -136,6 +130,8 @@ public class Plugin : BasePlugin
             // disables only that hook, not the whole plugin.
             try
             {
+                // Flushed to the JSON log before patching, so a native crash while patching names the hook.
+                TourLog.Trace("apply " + patch.Name);
                 _harmony.CreateClassProcessor(patch).Patch();
                 ok++;
             }

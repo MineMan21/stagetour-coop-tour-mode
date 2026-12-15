@@ -7,7 +7,7 @@
 | 0. Recon | Done. See [RECON.md](RECON.md) |
 | 1. Map Tour Mode at runtime | Done, signed off 2026-12-15. Logger 0.1.1 works on the native Linux build. [TOUR_MODEL.md](TOUR_MODEL.md) is built from three real sessions: 4 gigs, the shop, a boss, a venue change, a run lost to a fail, and the single-player enforcement |
 | 2. Map local band play | Done, reviewed 2026-12-15. [BAND_MODEL.md](BAND_MODEL.md). The human chose approach A (decisions below) |
-| 3. MVP co-op gigs | In progress. 0.3.1 (with the xref dump off): the first real 2-player Tour gig ran. 0.3.2 fixes the four issues from that test (step 4). Its main-menu Tour entry hook (C10) crashes the game (step 5); C10 and the band logger are off (steps 5–6). 0.3.4 fixes the meter refill, the Tour not advancing after a gig, and the challenges size (step 7) |
+| 3. MVP co-op gigs | In progress. 0.3.1 (with the xref dump off): the first real 2-player Tour gig ran. 0.3.2 fixes the four issues from that test (step 4). Its main-menu Tour entry hook (C10) crashes the game (step 5); C10 and the band logger are off (steps 5–6). 0.3.4 fixes the meter refill, the Tour not advancing after a gig, and the challenges size (step 7), but crashed at boot; 0.3.5 replaces its injected MonoBehaviour (step 8) |
 | 4. Co-op Tour flow | Not started |
 | 5. Balance and polish | Not started |
 
@@ -258,15 +258,21 @@ The scripts were tested here against a synthetic fake game folder and synthetic 
 Session `tour-20261215-142700.jsonl` (band logger and C10 off). Player 2 joined on the timeline (C1 kept them); a 2-player gig ran.
 
 - **Challenges panel:** moved, but unreadable. Before: parent `Campaign HUD`, anchors (1,0)–(1,1), i.e. stretched to the parent's height minus 305. After the corner anchors, the size became (300, −305): a negative height. **0.3.4:** reparent keeping the world scale, then set the size back to the panel's on-screen size; new `[Coop] ChallengesScale`.
-- **Fail rule:** player 1 went out at 14:29:05 (`coop_player_out`, meter lock reported `HealthOnNoteHit` 6 → 0 and `HealthOnNoteHitSp` 18 → 0), but the meter refilled anyway: `coop_recover_blocked` 5 s later, then out again, eight times. So note-hit health doesn't come from those fields alone (`HealthBar` also has a static `JudgementHealthValues` table and sustain gain). C5 kept the player counted as out, but the meter visibly refilled. **0.3.4:** a plugin-owned MonoBehaviour zeroes the out player's meter (`_TickAmount_k__BackingField`, `_bonusUnits`) every frame.
+- **Fail rule:** player 1 went out at 14:29:05 (`coop_player_out`, meter lock reported `HealthOnNoteHit` 6 → 0 and `HealthOnNoteHitSp` 18 → 0), but the meter refilled anyway: `coop_recover_blocked` 5 s later, then out again, eight times. So note-hit health doesn't come from those fields alone (`HealthBar` also has a static `JudgementHealthValues` table and sustain gain). C5 kept the player counted as out, but the meter visibly refilled. **0.3.4:** a plugin-owned MonoBehaviour zeroes the out player's meter (`_TickAmount_k__BackingField`, `_bonusUnits`) every frame (moved to a `GameplayManager.Update` postfix in 0.3.5, step 8).
 - **Result:** the merge worked: `valid_before` false, `_Players_k__BackingField: 2 -> 1`, `valid_after` true. `ResultStats` fields: BandMode, SongSpeedPercentage, TimeInSong, BandScore, BandAccuracy, BandStars, BandFullCombo, Failed, WasNearFailure, Players (`PlayerResultStats[]`), SaveAllowance. **Open question 13 answered:** the 2-player result is invalid because of the player count. The rewards were given.
 - **But the Tour stayed on gig 1, same song:** `Tour.FinishSong` went on to call `AchievementManager.ApplyResultStats`, which threw `IndexOutOfRangeException` with the one-player result. That aborted the rest of `FinishSong` (the game-state advance), and the C7 postfix never ran (so the score wasn't divided, and the co-op gig state was never ended). **0.3.4:** new C12 on `ApplyResultStats` puts the band's real per-player stats back while achievements run, restores the merged result after, and swallows an exception in co-op gigs. C7 gets a finalizer that ends the gig state if `FinishSong` throws.
 - The console log ended with `terminate called after throwing an instance of 'il2cpp::vm::Thread::NativeThreadAbortException'` — the known abort at quit.
 
-**Open questions for the 0.3.4 test:**
+**Open questions for the 0.3.4/0.3.5 test:**
 16. Does the meter now stay at zero for a player who is out? (`coop_song_end.meter_clamp_frames` > 0 and no `coop_recover_blocked`.) Does zeroing it every frame cause flicker or other visual problems?
 17. Does `FinishSong` complete and the Tour move to the next gig? Does `coop_achievements` show an error (and was it swallowed)?
 18. Does the challenges panel look right now (size, position, readable)?
+
+### Step 8: 0.3.4 crashes at boot; 0.3.5 (2026-12-15)
+
+- Session `tour-20261215-144433.jsonl`: `plugin_loaded` (10 logger hooks applied), then a native crash before `coop_loaded`. The co-op step does two new things in 0.3.4: it applies C12 (`AchievementManager.ApplyResultStats`, with a Harmony finalizer) and registers `CoopTicker`, a MonoBehaviour, through Il2CppInterop's class injector.
+- Prime suspect: the class injector. It locates internal IL2CPP functions by scanning native code, like the xref scanner that crashed in 0.3.1, and this is the Linux build. Not confirmed.
+- **0.3.5:** no injected type. The per-frame meter clamp runs from C13, a postfix on `GameplayManager.Update`. Each hook now writes a `apply <PatchClass>` trace line before it is patched, so if C12 (or anything else) crashes while patching, the JSON log names it.
 
 **Open questions for the 2-player test** (static analysis can't answer these; 1–9 from steps 1–3):
 1. Does skipping `OnPlayerFailed`/`OnPlayerRecovered` for a player who is out break anything: fail visuals on that highway, star power, or the fail-out when the whole band fails? (0.3.1: the gig went on and the meter refilled; see step 4.)

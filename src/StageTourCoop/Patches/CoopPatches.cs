@@ -48,6 +48,7 @@ internal static class CoopPatches
         typeof(CoopExtras.Coop_TourEntry),
         typeof(CoopExtras.Coop_ChallengesTopLeft),
         typeof(CoopExtras.Coop_Achievements),
+        typeof(CoopExtras.Coop_MeterClamp),
     };
 
     // ------------------------------------------------------------ state

@@ -55,7 +55,7 @@ internal static class CoopExtras
     /// Mark a player's meter as locked at zero for the rest of the song. Finds the player's
     /// <c>HealthBar</c> through the engine config (<c>IEngineControl.GetConfig()</c>, a field of type
     /// HealthBar/BaseMeter) and hands it to <see cref="ClampOutMeters"/>, which zeroes the meter's
-    /// ticks every frame. 0.3.2 only set <c>HealthOnNoteHit</c>/<c>HealthOnNoteHitSp</c> to 0, and the
+    /// ticks every frame (from a <c>GameplayManager.Update</c> postfix). 0.3.2 only set <c>HealthOnNoteHit</c>/<c>HealthOnNoteHitSp</c> to 0, and the
     /// meter still refilled (the game's note-hit gain doesn't come from those fields alone).
     /// </summary>
     public static Dictionary<string, object> LockMeter(PlayerController controller)
@@ -87,7 +87,7 @@ internal static class CoopExtras
         return info;
     }
 
-    /// <summary>Called every frame by <see cref="CoopTicker"/>: zero the meters of players who are out.</summary>
+    /// <summary>Called every frame by <see cref="Coop_MeterClamp"/>: zero the meters of players who are out.</summary>
     public static void ClampOutMeters()
     {
         if (OutBars.Count == 0) return;
@@ -124,6 +124,22 @@ internal static class CoopExtras
 
     /// <summary>How many frames have zeroed a meter so far this song.</summary>
     public static int ClampCount => _clampCount;
+
+    /// <summary>
+    /// Per-frame meter clamp. 0.3.4 used a plugin-owned MonoBehaviour for this, registered with
+    /// Il2CppInterop's class injector; the game then crashed at boot (0.3.4 test). The class
+    /// injector scans native code, like the xref scanner that crashed in 0.3.1. A postfix on the
+    /// gameplay scene's own <c>Update</c> does the same job without injecting a type.
+    /// </summary>
+    [HarmonyPatch(typeof(GameplayManager), nameof(GameplayManager.Update))]
+    internal static class Coop_MeterClamp
+    {
+        private static void Postfix()
+        {
+            try { ClampOutMeters(); }
+            catch { /* never break the game loop */ }
+        }
+    }
 
     // ------------------------------------------------------------ 2. Tour result validity
 
@@ -336,20 +352,5 @@ internal static class CoopExtras
             }
             catch (Exception e) { Plugin.Logger.LogWarning($"[coop] moving the challenges panel threw {e.GetType().Name}: {e.Message}"); }
         }
-    }
-}
-
-/// <summary>
-/// A plugin-owned MonoBehaviour (registered with Il2CppInterop's class injector) whose Update holds
-/// out players' meters at zero. It reads and writes only the mod's own state and interop fields.
-/// </summary>
-public sealed class CoopTicker : MonoBehaviour
-{
-    public CoopTicker(IntPtr ptr) : base(ptr) { }
-
-    public void Update()
-    {
-        try { CoopExtras.ClampOutMeters(); }
-        catch { /* never break the game loop */ }
     }
 }
