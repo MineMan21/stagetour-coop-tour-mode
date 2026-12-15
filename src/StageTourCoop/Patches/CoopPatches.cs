@@ -36,6 +36,8 @@ internal static class CoopPatches
     public static readonly Type[] All =
     {
         typeof(Coop_KeepJoinedPlayers),
+        typeof(Coop_SkipKickOnDialogClose),
+        typeof(Coop_CampaignPlayerCheck),
         typeof(Coop_GigLaunch),
         typeof(Coop_PrepareSpawn),
         typeof(Coop_PlayerFailed),
@@ -52,6 +54,7 @@ internal static class CoopPatches
     private static readonly Dictionary<int, Instrument> SavedParts = new();
     private static readonly HashSet<IntPtr> CarriedFails = new();
     private static int _songEndControllers;
+    private static readonly List<(int slot, GamePlayer player)> Hidden = new();
 
     private static void EndGig(string why)
     {
@@ -151,6 +154,33 @@ internal static class CoopPatches
         }
     }
 
+    /// <summary>
+    /// The second Tour kick path (0.3.0 test): with 2 players already joined when the Tour menu
+    /// opens, the game shows "single player only" without calling <c>RemoveNewPlayer</c> (most
+    /// likely inlined into <c>CampaignMenuManager.OnEnable</c>) and removes the player when the
+    /// dialog closes. Both paths remove the player in the same dialog-close closure, so skip it.
+    /// The dialog itself still shows; dismissing it keeps the player.
+    /// </summary>
+    [HarmonyPatch(typeof(CampaignMenuManager.__c__DisplayClass16_0), nameof(CampaignMenuManager.__c__DisplayClass16_0._RemoveNewPlayer_b__0))]
+    internal static class Coop_SkipKickOnDialogClose
+    {
+        private static bool Prefix(CampaignMenuManager.__c__DisplayClass16_0 __instance)
+        {
+            try
+            {
+                var player = StateDump.S(() => StateDump.Player(__instance.player, -1));
+                if (!CoopAllowed(out var reason))
+                {
+                    TourLog.Event("coop_kick_allowed", new() { ["player"] = player, ["reason"] = reason });
+                    return true;
+                }
+                TourLog.Event("coop_kick_skipped", new() { ["player"] = player });
+                return false;
+            }
+            catch (Exception e) { Warn("RemoveNewPlayer dialog close", e); return true; }
+        }
+    }
+
     // ------------------------------------------------------------ 2. gig launch
 
     /// <summary>
@@ -207,6 +237,95 @@ internal static class CoopPatches
     }
 
     /// <summary>
+    /// Hide players 2-4 from the game's player list (<c>PlayerContainer._players</c>) by writing the
+    /// array slots directly: no events fire and nobody is unregistered. Restored by
+    /// <see cref="RestoreHiddenPlayers"/>.
+    /// </summary>
+    private static void HideExtraPlayers(string where)
+    {
+        RestoreHiddenPlayers("before hiding again");
+        var c = GlobalVariables.Players;
+        var slots = c?._players;
+        if (slots == null) return;
+        var hidden = new List<int>();
+        try
+        {
+            for (int i = 1; i < slots.Length; i++)
+            {
+                var p = slots[i];
+                if (p == null) continue;
+                Hidden.Add((i, p));
+                slots[i] = null;
+                hidden.Add(i);
+            }
+        }
+        finally
+        {
+            TourLog.Event("coop_band_hidden", new() { ["where"] = where, ["slots"] = hidden });
+        }
+    }
+
+    internal static void RestoreHiddenPlayers(string where)
+    {
+        if (Hidden.Count == 0) return;
+        var restored = new List<int>();
+        var conflicts = new List<int>();
+        try
+        {
+            var slots = GlobalVariables.Players?._players;
+            foreach (var (slot, player) in Hidden)
+            {
+                if (slots == null) break;
+                if (slots[slot] == null) { slots[slot] = player; restored.Add(slot); }
+                else conflicts.Add(slot);
+            }
+        }
+        catch (Exception e) { Warn("RestoreHiddenPlayers", e); }
+        finally
+        {
+            Hidden.Clear();
+            TourLog.Event("coop_band_restored", new()
+            {
+                ["where"] = where,
+                ["slots"] = restored,
+                ["slot_taken_meanwhile"] = conflicts,
+                ["active_player_count"] = ActivePlayers(),
+            });
+        }
+    }
+
+    /// <summary>
+    /// The 0.3.0 test showed that <c>GameplayManager.Awake</c> refuses a Tour song with more than one
+    /// player ("More than one player (0) was added during a campaign song!") before any highway
+    /// spawns, and the game returns to the timeline. For a co-op gig, hide players 2-4 while Awake
+    /// runs its check and put them back before <c>SpawnPlayers</c> (C3) or, at the latest, when Awake
+    /// returns. Assumption to verify: the check reads the player list. If the error still shows, the
+    /// <c>xref_dump</c> event lists what Awake calls.
+    /// </summary>
+    [HarmonyPatch(typeof(GameplayManager), nameof(GameplayManager.Awake))]
+    internal static class Coop_CampaignPlayerCheck
+    {
+        private static void Prefix()
+        {
+            try
+            {
+                if (!GigActive || ActivePlayers() <= 1) return;
+                HideExtraPlayers("GameplayManager.Awake");
+            }
+            catch (Exception e)
+            {
+                Warn("GameplayManager.Awake prefix", e);
+                RestoreHiddenPlayers("error while hiding");
+            }
+        }
+
+        private static void Postfix()
+        {
+            RestoreHiddenPlayers("after GameplayManager.Awake");
+        }
+    }
+
+    /// <summary>
     /// Right before highways spawn: every player gets the Tour's difficulty, and players 2-4 get
     /// their own part back if the Tour overwrote it.
     /// </summary>
@@ -215,6 +334,9 @@ internal static class CoopPatches
     {
         private static void Prefix(GameplayManager __instance)
         {
+            // Always first, even when this isn't a co-op gig: players hidden in Awake must be back
+            // before the game spawns highways.
+            RestoreHiddenPlayers("before GameplayManager.SpawnPlayers");
             try
             {
                 if (!GigActive) return;

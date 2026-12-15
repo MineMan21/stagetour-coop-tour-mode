@@ -7,7 +7,7 @@
 | 0. Recon | Done. See [RECON.md](RECON.md) |
 | 1. Map Tour Mode at runtime | Done, signed off 2026-12-15. Logger 0.1.1 works on the native Linux build. [TOUR_MODEL.md](TOUR_MODEL.md) is built from three real sessions: 4 gigs, the shop, a boss, a venue change, a run lost to a fail, and the single-player enforcement |
 | 2. Map local band play | Done, reviewed 2026-12-15. [BAND_MODEL.md](BAND_MODEL.md). The human chose approach A (decisions below) |
-| 3. MVP co-op gigs | In progress. Plugin 0.3.0 written (not compiled by the agent); waiting for the first 2-player test |
+| 3. MVP co-op gigs | In progress. 0.3.0 tested once: joining works, gigs never start (game check in `GameplayManager.Awake`). 0.3.1 works around it; waiting for its test |
 | 4. Co-op Tour flow | Not started |
 | 5. Balance and polish | Not started |
 
@@ -189,6 +189,18 @@ The scripts were tested here against a synthetic fake game folder and synthetic 
 - New config: `[Coop] Enabled`, `BandFailRule`, `ScoreDivideByPlayers`. Version 0.3.0.
 - README: how to play co-op and the Phase 3 test checklist (including guitar + gamepad).
 
+### Step 2: first 0.3.0 test, gigs don't start (2026-12-15)
+
+- Session `tour-20261215-021842.jsonl` plus Player.log, two guitars (PS3 GH3 dongle + PDP Jaguar), offline.
+- **Works:** all 7 co-op hooks applied. Joining on the Tour timeline: `RemoveNewPlayer` was skipped (`coop_player_kept`) and player 2 stayed. Every "Let's rock" logged `coop_gig_start` with both players.
+- **Bug 1, the gig never starts.** Every launch loads the song and venue, then Player.log shows `GameplayManager: Failed to initialize gameplay` / `System.InvalidOperationException: More than one player (0) was added during a campaign song!` thrown in `GameplayManager.Awake`, and the game returns to the timeline. The human looped this 6 times. `SpawnPlayers` was never reached, so C3–C7 never ran. This is a second single-player guard, inside gameplay itself, which static analysis didn't show (the message is a string literal in native code).
+- **Bug 2, a second kick path.** Player 2 joined in the main menu (02:19:02) and was removed at 02:19:11 with the "single player only" dialog, without `RemoveNewPlayer` firing. Most likely `CampaignMenuManager.OnEnable` runs an inlined copy of it for players who are already joined. Both paths remove the player in the same dialog-close closure.
+- **0.3.1:**
+  - C8 hides players 2–4 from `PlayerContainer._players` while `GameplayManager.Awake` runs, and puts them back before `SpawnPlayers`. This assumes the check reads the player list. The `(0)` in the message fits a loop that remembers the first Tour player (slot 0) and throws on the next one.
+  - C9 skips the dialog-close closure, so the kick is skipped on both paths. The dialog may still show.
+  - New read-only `xref_dump` (`[Logging] XrefDump`): what `Awake`/`OnEnable` call and who calls `RemoveLocalPlayer`/`SpawnPlayers`. If C8 isn't enough, this shows what the check reads, without guessing.
+- Not compiled by the agent.
+
 **Open questions for the 2-player test** (static analysis can't answer these):
 1. Does skipping `OnPlayerFailed`/`OnPlayerRecovered` for a carried player break anything: fail visuals on that highway, the band save itself, star power, or the fail-out when the whole band fails?
 2. Does the Tour push its part and difficulty to every player, or only slot 0? (`coop_spawn_prepared` logs before/after per player.)
@@ -198,6 +210,7 @@ The scripts were tested here against a synthetic fake game folder and synthetic 
 6. Which part does a Guest profile on a gamepad get by default, and can it be changed before the Tour?
 7. Are Tour consumables, inspirations and crowd desires applied per player or to player 1 only? (Actors run per engine, BAND_MODEL §4.)
 8. Does setting player 2's profile difficulty persist after the run? For Guests it shouldn't matter; for saved profiles it might.
+9. (0.3.1) Does hiding players 2–4 get the gig past `Awake`? Does anything set up in `Awake` between the check and `SpawnPlayers` (HUD panels, band size, Tour player) only know player 1?
 
 ## Decisions and notes
 

@@ -20,6 +20,7 @@ public class Plugin : BasePlugin
     internal static ConfigEntry<bool> LogStateToConsole;
     internal static ConfigEntry<bool> TraceHooks;
     internal static ConfigEntry<bool> BandLoggerEnabled;
+    internal static ConfigEntry<bool> XrefDumpEnabled;
     internal static ConfigEntry<bool> CoopEnabled;
     internal static ConfigEntry<bool> CoopBandFailRule;
     internal static ConfigEntry<bool> CoopScoreDivideByPlayers;
@@ -44,6 +45,9 @@ public class Plugin : BasePlugin
 
         BandLoggerEnabled = Config.Bind("Logging", "BandLogger", true,
             "Phase 2 research logger: join/leave, device assignment, per-player settings, band launch, fails and per-player results. Read-only. Needs TourLogger = true.");
+
+        XrefDumpEnabled = Config.Bind("Logging", "XrefDump", true,
+            "Once at startup, list (in the JSON log) what a few game methods call and who calls them, using Il2CppInterop's xref scanner. Read-only. Needs TourLogger = true.");
 
         CoopEnabled = Config.Bind("Coop", "Enabled", true,
             "Phase 3: let 2-4 local players play Tour gigs together. Only works while the game is offline (not logged in), so co-op scores can never reach a leaderboard.");
@@ -73,6 +77,7 @@ public class Plugin : BasePlugin
             }
             Log.LogInfo($"Loggers: {ok} hooks applied, {failed} failed, {skipped} off in config.");
             TourLog.Event("plugin_loaded", new() { ["hooks_ok"] = ok, ["hooks_failed"] = failed, ["hooks_off"] = skipped, ["version"] = PluginInfo.VERSION, ["band_logger"] = BandLoggerEnabled.Value });
+            if (XrefDumpEnabled.Value) XrefDump.Run();
         }
         else
         {
