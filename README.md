@@ -77,7 +77,19 @@ After the first run, edit `BepInEx/config/stagetour.coop.tourmode.cfg`:
 | Logging | WriteJsonFile | true | Also write events to `BepInEx/StageTourCoop/logs/tour-*.jsonl` |
 | Logging | LogStateToBepInExLog | true | Write full state dumps to `LogOutput.log` (otherwise only event names) |
 | Logging | TraceHooks | true | Write a `{"trace": ...}` line to the JSON log when a hook is entered, before it reads game state (locates native crashes) |
+| Logging | BandLogger | true | Phase 2 research logger (read-only): join/leave, devices, per-player settings, band launch, fails, per-player results. Needs TourLogger |
+| Logging | ProfileChangeStacks | true | Add the game's stack trace to `profile_changed` events. Turn off if it crashes or stutters |
 | Hooks | `<PatchClassName>` | true | One switch per hook (e.g. `Tour_NextGameState`). Turn one off to rule it out after a crash; see HOOKS.md |
+
+### Phase 2 test sessions (plugin 0.2.0)
+
+Keep the game offline. Each session writes a new `BepInEx/StageTourCoop/logs/tour-*.jsonl`.
+
+1. **Quickplay band, 2 players.** Join both guitars and give them **different** instruments and difficulties. Play one song to the end. Partway through, stop playing on one guitar until that player fails, then play again so the band can save them.
+2. **Solo Tour gig.** Continue or start a Tour, pick a song and instrument, and play the gig to the end.
+3. **Join attempt in Tour.** On the Tour timeline, press a button on the second guitar once and dismiss the "single player only" message.
+
+Send the newest `tour-*.jsonl`, `BepInEx/LogOutput.log`, the game's `Player.log` and the console log. If the game crashes, the last `{"trace": ...}` line in the JSON log names the hook. Turn that hook off under `[Hooks]` and retry. If the last line is `profile_changed:stack`, set `ProfileChangeStacks = false` instead.
 
 ## Troubleshooting: guitars show up as gamepads (Linux, Proton)
 
@@ -103,6 +115,7 @@ PROGRESS.md    phase status, decisions, answered questions
 HOOKS.md       every patched method
 RECON.md       Phase 0 findings
 TOUR_MODEL.md  Tour state model and run lifecycle (Phase 1, from real logs)
+BAND_MODEL.md  local band play and the co-op integration seam (Phase 2)
 tools/         build, deploy and recon scripts (Linux now; Windows equivalents later)
 src/           the plugin
 ```

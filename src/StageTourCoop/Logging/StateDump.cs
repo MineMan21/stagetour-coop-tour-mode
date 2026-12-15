@@ -1,5 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using RebirthCommon.Engine.Interfaces;
+using RebirthCommon.Info;
 using RebirthClient.Common;
 using RebirthClient.Gameplay;
 using RebirthClient.Gameplay.Controllers;
@@ -80,6 +84,9 @@ internal static class StateDump
             ["difficulty_score_multiplier"] = S(() => t.DifficultyScoreMultiplier),
             ["size_score_multiplier"] = S(() => t.SizeScoreMultiplier),
             ["stats"] = S(() => TourStatsInfo(t.Stats)),
+            // The Tour's own single selection (ITour.GetInstrumentSelection). Compared with each
+            // controller's selection to see whether gameplay uses the Tour's or the player's settings.
+            ["instrument_selection"] = S(() => Selection(t.GetInstrumentSelection())),
         };
     }
 
@@ -150,15 +157,24 @@ internal static class StateDump
         return info;
     }
 
+    /// <summary>Pass index -1 when the caller doesn't know the slot; it is looked up.</summary>
     public static Dictionary<string, object> Player(GamePlayer p, int index)
     {
         if (p == null) return null;
+        if (index < 0)
+        {
+            try { index = GlobalVariables.Players?.TryGetPlayerIndex(p) ?? -1; }
+            catch { index = -1; }
+        }
         return new()
         {
             ["index"] = index,
             ["kind"] = S(() => TypeName(p)),
             ["is_local"] = S(() => p.TryCast<GameLocalPlayer>() != null),
             ["name"] = S(() => p.Profile?.Name),
+            // Native address of the Profile object: shows whether a player's profile object is
+            // swapped (SwapPlayerProfile) or edited in place.
+            ["profile_ptr"] = S(() => Ptr(p.Profile)),
             ["instrument"] = S(() => p.Profile?.Instrument),
             ["difficulty"] = S(() => p.Profile?.Difficulty),
             ["modifiers"] = S(() => p.Profile?.Modifiers),
@@ -168,6 +184,95 @@ internal static class StateDump
             ["device"] = S(() => GlobalVariables.Input?.GetPlayerMainDevice(index)?.displayName),
             ["device_layout"] = S(() => GlobalVariables.Input?.GetPlayerMainDevice(index)?.layout),
         };
+    }
+
+    public static string Ptr(Il2CppInterop.Runtime.InteropTypes.Il2CppObjectBase o) =>
+        o == null ? null : "0x" + o.Pointer.ToString("x");
+
+    /// <summary>Slot index of the player whose profile is <paramref name="profile"/>, or null.</summary>
+    public static object SlotOfProfile(RebirthClient.Common.Players.Profile profile)
+    {
+        var c = GlobalVariables.Players;
+        if (c == null || profile == null) return null;
+        for (int i = 0; i < PlayerContainer.PLAYER_SLOTS; i++)
+        {
+            if (c.TryGetPlayer(i, out GamePlayer p) && p?.Profile != null && p.Profile.Pointer == profile.Pointer)
+                return i;
+        }
+        return null;
+    }
+
+    public static object Selection(InstrumentSelection sel) => new Dictionary<string, object>
+    {
+        ["instrument"] = S(() => sel.Instrument),
+        ["difficulty"] = S(() => sel.Difficulty),
+        ["modifiers"] = S(() => sel.Modifiers),
+    };
+
+    public static object Device(UnityEngine.InputSystem.InputDevice d) => d == null ? null : new Dictionary<string, object>
+    {
+        ["name"] = S(() => d.displayName),
+        ["layout"] = S(() => d.layout),
+        ["device_id"] = S(() => d.deviceId),
+    };
+
+    // ---------------------------------------------------------------- Generic
+
+    /// <summary>
+    /// Reads every public instance property declared on the object's interop wrapper type
+    /// (primitives, enums and strings by value; known result types mapped; anything else by type name).
+    /// Used for types the decompiler couldn't read (ResultStats), so no member names are guessed.
+    /// </summary>
+    public static Dictionary<string, object> Reflect(object o)
+    {
+        if (o == null) return null;
+        var result = new Dictionary<string, object> { ["$type"] = o.GetType().FullName };
+        var props = o.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
+        foreach (var prop in props.OrderBy(x => x.Name))
+        {
+            if (prop.GetIndexParameters().Length > 0 || !prop.CanRead) continue;
+            if (prop.Name.Contains("k__BackingField")) continue;
+            var pi = prop;
+            result[pi.Name] = S(() => ReflectValue(pi.GetValue(o)));
+        }
+        return result;
+    }
+
+    private static object ReflectValue(object v)
+    {
+        switch (v)
+        {
+            case null: return null;
+            case string or bool or int or uint or long or ulong or short or ushort or byte or sbyte or float or double:
+                return v;
+            case Enum e: return e.ToString();
+            case PlayerResultStats prs: return PlayerResult(prs);
+            case Il2CppList.List<PlayerResultStats> list: return Each(list, x => PlayerResult(x));
+            case Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<PlayerResultStats> arr:
+                return Enumerable.Range(0, arr.Length).Select(i => S(() => PlayerResult(arr[i]))).ToList();
+            default: return $"<{v.GetType().Name}>";
+        }
+    }
+
+    /// <summary>
+    /// Best-effort IL2CPP stack trace of the current call (the game's own frames, not ours).
+    /// Looked up by reflection so the build doesn't depend on the type being present.
+    /// </summary>
+    public static string Il2CppStack()
+    {
+        try
+        {
+            var t = AppDomain.CurrentDomain.GetAssemblies()
+                .Select(a => a.GetType("Il2CppSystem.Diagnostics.StackTrace", false))
+                .FirstOrDefault(x => x != null);
+            if (t == null) return "<no Il2CppSystem.Diagnostics.StackTrace>";
+            var st = Activator.CreateInstance(t);
+            return st?.ToString();
+        }
+        catch (Exception e)
+        {
+            return $"<err {e.GetType().Name}: {e.Message}>";
+        }
     }
 
     // ---------------------------------------------------------------- Gameplay
@@ -184,6 +289,7 @@ internal static class StateDump
             ["is_practice"] = S(() => gm.IsPracticeMode),
             ["song"] = S(() => Song(gm.SongEntry)),
             ["venue"] = S(() => gm._gameplayParameters.Venue),
+            ["parameters"] = S(() => Parameters(gm)),
             ["speed_percent"] = S(() => gm.SongSpeedPercentage),
             ["global_modifiers"] = S(() => gm.GlobalModifiers),
             ["controller_count"] = S(() => gm._controllers?.Count),
@@ -208,6 +314,25 @@ internal static class StateDump
         return info;
     }
 
+    /// <summary>The song config object every launch (Tour or Quickplay) goes through. It holds no player list.</summary>
+    private static object Parameters(GameplayManager gm)
+    {
+        var p = gm._gameplayParameters;
+        if (p == null) return null;
+        return new Dictionary<string, object>
+        {
+            ["type"] = S(() => p.Type),
+            ["mode"] = S(() => p.Mode),
+            ["venue"] = S(() => p.Venue),
+            ["song"] = S(() => Song(p.Song)),
+            ["selection_song"] = S(() => Song(p.SongSelection?.Song)),
+            ["selection_is_playlist"] = S(() => p.SongSelection?.IsPlaylist),
+            ["selection_playlist_index"] = S(() => p.SongSelection?.PlaylistIndex),
+            ["speed_percent"] = S(() => p.SpeedPercentage),
+            ["global_modifiers"] = S(() => p.GlobalModifiers),
+        };
+    }
+
     private static object BandInfo(GameplayManager gm) => new Dictionary<string, object>
     {
         ["score"] = S(() => gm.BandScore),
@@ -217,9 +342,17 @@ internal static class StateDump
         ["accuracy"] = S(() => gm.BandAccuracy),
         ["notes_hit"] = S(() => gm.BandNotesHit),
         ["total_notes"] = S(() => gm.BandTotalNotes),
+        ["mode"] = S(() => gm._band?.Mode),
+        ["players_failing"] = S(() => gm._band?._playersFailing),
+        ["was_near_failure"] = S(() => gm._band?.WasNearFailure),
+        // Band.SaveAllowance / DisableSaves: a possible switch for blocking stat saves in co-op (Phase 3).
+        ["save_allowance"] = S(() => gm._band?.SaveAllowance),
+        ["has_band_failed_previously"] = S(() => gm._hasBandFailedPreviously),
+        ["party_failed"] = S(() => gm._partyFailed),
+        ["local_band_fail_tracked"] = S(() => gm.IsLocalBandFailTracked),
     };
 
-    private static object Controller(GameplayManager gm, PlayerController pc)
+    public static object Controller(GameplayManager gm, PlayerController pc)
     {
         if (pc == null) return null;
         var p = pc.Player;
@@ -236,6 +369,29 @@ internal static class StateDump
             ["selection_difficulty"] = S(() => gm.GetInstrumentSelection(p).Difficulty),
             ["selection_modifiers"] = S(() => gm.GetInstrumentSelection(p).Modifiers),
             ["global_modifiers_for_player"] = S(() => gm.GetGlobalModifiers(p)),
+            ["part"] = S(() => Selection(pc.Part)),
+            ["is_stage_power_active"] = S(() => pc.IsStagePowerActive),
+            ["engine"] = S(() => Engine(gm, pc.EngineControl)),
         };
+    }
+
+    /// <summary>Per-player engine numbers. Read-only calls; the star multiplier only in Tour.</summary>
+    private static object Engine(GameplayManager gm, IEngineControl e)
+    {
+        if (e == null) return null;
+        var info = new Dictionary<string, object>
+        {
+            ["type"] = S(() => TypeName(e.TryCast<Il2CppSystem.Object>())),
+            ["base_score"] = S(() => e.BaseScore),
+            ["note_index"] = S(() => e.NoteIndex),
+            ["note_count"] = S(() => e.NoteCount),
+            ["accuracy"] = S(() => e.GetAccuracy()),
+            ["is_fc"] = S(() => e.IsFc()),
+            ["judgement_score"] = S(() => e.GetJudgementScore().Score),
+            ["judgement_max"] = S(() => e.GetJudgementScore().CompletedMaxScore),
+        };
+        if (S(() => gm.IsCampaignMode) is true)
+            info["tour_star_multiplier"] = S(() => e.GetTourStarMultiplier());
+        return info;
     }
 }

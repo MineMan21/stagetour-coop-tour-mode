@@ -5,8 +5,8 @@
 | Phase | Status |
 |---|---|
 | 0. Recon | Done. See [RECON.md](RECON.md) |
-| 1. Map Tour Mode at runtime | **Done, waiting for review.** Logger 0.1.1 works on the native Linux build. [TOUR_MODEL.md](TOUR_MODEL.md) is built from three real sessions: 4 gigs, the shop, a boss, a venue change, a run lost to a fail, and the single-player enforcement |
-| 2. Map local band play | Not started |
+| 1. Map Tour Mode at runtime | Done, signed off 2026-12-15. Logger 0.1.1 works on the native Linux build. [TOUR_MODEL.md](TOUR_MODEL.md) is built from three real sessions: 4 gigs, the shop, a boss, a venue change, a run lost to a fail, and the single-player enforcement |
+| 2. Map local band play | **In progress** |
 | 3. MVP co-op gigs | Not started |
 | 4. Co-op Tour flow | Not started |
 | 5. Balance and polish | Not started |
@@ -124,6 +124,27 @@ The scripts were tested here against a synthetic fake game folder and synthetic 
 
 - **Online calls in a Tour gig:** the game tried to send gameplay analytics (`accepted=0, rejected=1`). This was rejected because the game wasn't logged in. Phase 3's upload block must also cover analytics, not only the leaderboard stream.
 
+## Phase 2 log
+
+### Step 1: static mapping and band logger 0.2.0 (2026-12-15)
+
+- Phase 1 signed off by the human.
+- **Static findings** (details in the draft [BAND_MODEL.md](BAND_MODEL.md)):
+  - Tour and Quickplay launch through the same `GameplayParameters` config. It has no player list; players come from `PlayerContainer` at `SpawnPlayers`.
+  - Every controller builds its own engine, and the Tour is passed to each engine. Tour actors (inspirations, consumables, crowd desires, boss mods) are shared objects that each engine calls with its own state.
+  - `ITour` has single-player questions: `GetInstrumentSelection()`, `IsLaneAvailable`, `IsLeftyFlipEnabled`.
+  - `Band.SaveAllowance` / `DisableSaves()` may help with the Phase 3 upload block.
+  - `TourResultsScreen` is the likely post-gig screen (RECON question 4, static only).
+- **Plugin 0.2.0** adds 16 read-only band logger hooks (HOOKS.md #11–26), plus more state in the existing dumps:
+  - launch parameters
+  - per-controller engine numbers
+  - band fail fields
+  - the Tour's own selection
+  - an IL2CPP stack trace on profile changes
+- New config: `[Logging] BandLogger` and `ProfileChangeStacks`. The hook-apply loop is shared by both loggers.
+- **Not compiled by the agent** (no SDK or game DLLs here). `ResultStats` is assumed to be in `RebirthCommon.Engine.Stats`, like `PlayerResultStats`. If the build fails on it, that's the first thing to check.
+- Next: the human builds, deploys and runs the Phase 2 test sessions (README), then sends the logs.
+
 ## Decisions and notes
 
 - **Target the native Linux build** (2026-12-15). Guitars work there without Proton passthrough. BepInEx needs `[Logging] UnityLogListening = false` (see README). The plugin code stays platform-neutral, so the Windows build can be supported later.
@@ -163,8 +184,6 @@ Hypothesis: something switches the guitar's Bluetooth report mode, and the guita
 The mod's work isn't blocked: gamepads are a supported Tour instrument (`CampaignType.Gamepad`), so Phase 1 and 2 testing can use two gamepads. Once the logger runs, its `device_layout` field shows which Input System layout the game assigned to each player's device.
 
 ## Needs human decision
-
-0. **Phase 1 review** (2026-12-15). Read [TOUR_MODEL.md](TOUR_MODEL.md) and sign off, or list what's missing. Phase 2 (map local band play) starts only after sign-off.
 
 1. **Approve the tool downloads** in `tools/phase0/01-get-tools.sh`:
    - Cpp2IL, newest release from github.com/SamboyCoding/Cpp2IL (Linux build). Set `CPP2IL_TAG` to pin a version.
