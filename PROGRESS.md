@@ -80,6 +80,8 @@ Reported by the human while testing. Likely causes, in the order to check:
 3. **Xbox 360 guitars** are not HID devices (they use the xpad driver). The game identifies them through the XInput device subtype, which Wine may not pass through. This may not be fixable under Proton.
 4. **Native Linux build:** the game ships HIDrogen with a Linux hidraw backend (`HIDrogen.Imports.Linux`), so the native build may detect guitars properly. That would mean BepInEx 6 for Linux IL2CPP instead of the Windows build. This is the human's decision.
 
+**The human's guitars:** RedOctane PS3 Guitar Hero guitar (USB dongle), Hyperkin HyperJammer M07636 (PS3/PC guitar with a USB dongle), and PDP Fender Jaguar 051-064 (PS4 Rock Band 4 guitar, Bluetooth). **All three are HID devices**, so cause 2 (hidraw passthrough) is the path to try. There are no Xbox 360 guitars, so cause 3 doesn't apply. Bluetooth devices don't appear in `lsusb`; read the vendor and product IDs from `/sys/class/hidraw/*/device/uevent` instead.
+
 The mod's work isn't blocked: gamepads are a supported Tour instrument (`CampaignType.Gamepad`), so Phase 1 and 2 testing can use two gamepads. Once the logger runs, its `device_layout` field shows which Input System layout the game assigned to each player's device.
 
 ## Needs human decision
