@@ -7,92 +7,135 @@ How Tour Mode (`Campaign` in code) keeps its state and moves through a run. This
 - **[inferred]**: a reasonable reading that isn't confirmed.
 - **[open]**: not known yet.
 
-Source session: `tour-20261215-003957.jsonl`. It covers one new Tour (Shred, Hard, Debut) with one gig played to the end, then the Tour abandoned from the menu, then one 2-player Quickplay song.
+Source sessions:
+
+| Log | What it covers |
+|---|---|
+| `tour-20261215-003957.jsonl` | New Tour (Shred, Hard, Debut, seed 3418927306). Gig 1 passed, then left to the menu. Then one 2-player Quickplay song |
+| `tour-20261215-005812.jsonl` | **Same Tour resumed** from the save. Shop purchases, gig 2 passed, gig 3 (boss) passed, gig 4 (first song of venue 2) failed. The run ended in `Fail` |
 
 ## 1. Where the state lives
 
 | Object | Access | What it holds |
 |---|---|---|
-| `RebirthClient.Common.Campaign.Tour` | `GlobalVariables.Tour` | The run. `GameState`, `CampaignType`, `Difficulty`, `TourLevel`, `_startingSeed`, `_currentInstrument`, `CurrentSong` (+ `CurrentSongCampaignData`), `CurrentBossMod`, lists of `Inspirations` / `Consumables` / `CrowdDesires`, `OfferedSongsId`, `SongResults`, `Stats`, the shops (`InspirationShop`, `ConsumableShop`), RNG indices per venue and per song. **[static + seen]** |
-| `TourStats` | `Tour.Stats` | Running totals: `TotalScore`, `Currency`, `CurrencyEarned`, `Round`, `SongIndex`, `HighestStreak`, `CurrentBaseScore`, `SongChoiceCount`, `CrowdDesireCount`, `GoalPercentageModifier`, `Venue`, `TourSize`. **[seen]** |
-| `CampaignState` | `GlobalVariables.Campaign` | Save slots and the run's lifecycle, as loading routines: `LoadSaveSlotRoutine`, `NewTourRoutine`, `UnloadTourRoutine`, `UnloadSaveSlotRoutine`. **[seen in Player.log]** |
+| `RebirthClient.Common.Campaign.Tour` | `GlobalVariables.Tour` | The run. `GameState`, `CampaignType`, `Difficulty`, `TourLevel`, `_startingSeed`, `_currentInstrument`, `CurrentSong` (+ `CurrentSongCampaignData`), `CurrentBossMod`, lists of `Inspirations` / `Consumables` / `CrowdDesires`, `OfferedSongsId`, `SongResults`, `Stats`, `FinalScore`, the shops (`InspirationShop`, `ConsumableShop`), RNG indices per venue and per song. **[static + seen]** |
+| `TourStats` | `Tour.Stats` | Running totals: `TotalScore`, `Currency`, `CurrencyEarned`, `Venue`, `Round`, `SongIndex`, `HighestStreak`, `CurrentBaseScore`, `SongChoiceCount`, `CrowdDesireCount`, `GoalPercentageModifier`, `TourSize`. **[seen]** |
+| `CampaignState` | `GlobalVariables.Campaign` | Save slots and the run's lifecycle, as loading routines: `LoadSaveSlotRoutine`, `NewTourRoutine`, `LoadTourRoutine` (resume), `UnloadTourRoutine`, `UnloadSaveSlotRoutine`. **[seen in Player.log]** |
 | `PlayerContainer` | `GlobalVariables.Players` | The local players. `PLAYER_SLOTS = 4`. In Tour, `ActivePlayerCount = 1`. **Tour doesn't store players itself.** **[seen]** |
 | `GameplayManager` | live scene object | The gig. `_gameplayParameters.Type = Campaign`, `IsCampaignMode = true`. It spawns a highway, controller and band engine for every active player in `PlayerContainer`. **[seen]** |
 
-### Example values at run start [seen]
+### Tour structure [seen]
 
-- `campaign_type = Shred`, `difficulty = Hard`, `tour_level = Debut`, `seed = 3418927306`.
-- `current_instrument = FiveFretGuitar`.
-- Starting inspiration: `Inspiration.Bless` (`InspireBless`).
-- 3 crowd desires: `StagePowerNoteHit`, `ScoreWithoutStagePower`, `TotalNotesHitSuccessfully`.
-- `difficulty_score_multiplier = 2`, `size_score_multiplier = 1`, `song_choice_count = 3`.
-- The game logs `[TourSongs] Song 1/15`, so a Debut tour has 15 songs. `TourStats.TourSize` still reads 0, so that field means something else. **[open]**
+- **Debut = 15 songs** (`[TourSongs] Song n/15`). Each pick offers 3 songs (`SongChoiceCount = 3`).
+- Songs are grouped by **venue**. Venue 0 (Skatepark) had rounds 0, 1, 2, and round 2 was the **boss** song (`Song 3/15 ... boss True`, `CurrentBossMod = BossMod.ShitUp`).
+- After the boss: `Venue` 0 → 1, `Round` → 0, crowd desires cleared and re-rolled, and the gig venue changed (Skatepark → DiveBar). So it's **5 venues × 3 songs** **[inferred from 15 songs and 3 per venue]**.
+- `SongIndex` counts songs across the whole Tour (0, 1, 2, 3...).
+- `TourStats.TourSize` stays 0, so it isn't the song count. **[open]**
+- XP: `[TourXp] Added 240 XP (3 min, passed True, boss False)`; a boss song gave 400 XP; a failed song gave 0.
+
+### Values at run start [seen]
+
+- `CampaignType = Shred`, `Difficulty = Hard`, `TourLevel = Debut`.
+- Starting inspiration: `Inspiration.Bless`.
+- 3 crowd desires per venue.
+- `DifficultyScoreMultiplier = 2`, `SizeScoreMultiplier = 1`.
 
 ## 2. Run lifecycle
 
 ```
-Menu: difficulty and act chosen, then start
-  CampaignState.NewTourRoutine            (Tour.Initialize runs in here; not hooked, see HOOKS.md)
-  Tour.GameState = SongSelect             first state seen; no NextGameState into it
-  [TourSongs] offers 3 songs              (Player.log)
-  Tour.SetCurrentSong(song, ...)          player picks a node/song
-  Tour.NextGameState: SongSelect → Lounge "Lounge" = the pre-gig timeline with the chosen song
+New run: menu → difficulty and act → start
+  CampaignState.NewTourRoutine            Tour.Initialize runs here (not hooked, see HOOKS.md)
+Resume: menu → Tour
+  CampaignState.LoadSaveSlotRoutine → LoadTourRoutine     "StartActivity DebutTour"
+
+  Tour.GameState = SongSelect             [TourSongs] offers 3 songs
+  Tour.SetCurrentSong(song, ...)          the pick; also sets _currentInstrument, CurrentBossMod, crowd desires
+  Tour.NextGameState: SongSelect → Lounge "Lounge" = timeline with the chosen song; the SHOP is used here
+  (shop purchases: no hook fires and no state change; currency drops, inspirations/consumables appear)
   TourTimelineMenu.StartSong()            player starts the gig
-  TourTimelineMenu.EnterSong() (static)   same millisecond, right after StartSong
-  ... loading (LoadGameplayParametersRoutine, chart, audio, venue) ...
-  GameplayManager.SpawnPlayers()          about 1.5 s later; Type = Campaign
+  TourTimelineMenu.EnterSong() (static)   same millisecond
+  ... loading ...                         "Set current streak from tour. Value: N"
+  GameplayManager.SpawnPlayers()          about 1.4 s later; Type = Campaign
   ... gig ...
   GameplayManager.FinishSong()
-  Tour.NextGameState: Lounge → PostSong
-  Tour.FinishSong(entry, songResults)     result handed to the Tour
-  Tour.NextGameState: PostSong → SongSelect   0.7 s later; Round 0 → 1, SongIndex 0 → 1
-  ... next node ...
-Abandon from menu:
-  CampaignState.UnloadTourRoutine         "EndActivity DebutTour (Abandoned)"; Tour.FinishTour NOT called
+  PASS: Tour.NextGameState Lounge → PostSong, then Tour.FinishSong completes
+        Tour.NextGameState PostSong → SongSelect   about 0.7 s later; Round/SongIndex +1 (or Venue +1 after a boss)
+  FAIL: Tour.FinishSong completes with GameState = Fail and NO NextGameState call
+        Tour.FinishTour()                  about 7 s later (logger: run_end); "EndActivity DebutTour (Failed)"
+        CampaignState.UnloadTourRoutine, UnloadSaveSlotRoutine
+Leave to menu mid-run:
+  CampaignState.UnloadTourRoutine         "EndActivity DebutTour (Abandoned)"; FinishTour NOT called; the run stays in the save
 ```
 
-- **run_start:** no hook fires at run start any more. The logger's `run_start` is emitted by the first `Tour.SetCurrentSong`. **[seen]**
-- **Gig end ordering:** the two hooks fired 1 ms apart. Their postfixes show `NextGameState(Lounge → PostSong)` completing before `Tour.FinishSong`'s postfix. So either `FinishSong` calls `NextGameState` internally, or the caller calls `NextGameState` first. **[open]**
-- **Tour states seen:** `SongSelect`, `Lounge`, `PostSong`. The `Win` and `Fail` states and the shop/reward screens weren't reached in this session. **[open]**
-- **`Tour.FinishTour`** (logger event `run_end`) isn't called when a Tour is abandoned. It's still unknown whether it fires on a win or a fail. **[open]**
-- **`Tour.SetCurrentInstrument`** didn't fire. The instrument was already `FiveFretGuitar` at run start. It's unknown whether it's set elsewhere or inlined. **[open]**
-- **`OfferedSongsId`** was empty at every hook. The offers are logged by the game, but they may be held elsewhere or cleared before our hooks run. **[open]**
+- **Who sets the post-song state:** after a pass, `NextGameState(Lounge → PostSong)` finished before `Tour.FinishSong`'s postfix. After a fail, `NextGameState` wasn't called, yet the state was `Fail` by the end of `Tour.FinishSong`. Most likely `Tour.FinishSong` itself either moves to `PostSong` (pass) or sets `Fail` directly. **[inferred]**
+- **`run_start`:** no hook fires at run start. The logger emits it on the first `Tour.SetCurrentSong` it sees for a Tour, **so it also fires when a saved run is resumed**. Tell the two apart by `song_results_count`: 0 means a new run. **[seen]**
+- **`Tour.FinishTour` / `run_end`** fires on a fail. On a win: **[open]**. Not on leaving to the menu.
+- **`FinalScore` = 1103670 = `TotalScore` 551835 × `DifficultyScoreMultiplier` 2 × `SizeScoreMultiplier` 1.** **[inferred: matches exactly, once]**
+- **`Win` state** not reached yet. **[open]**
+- **`Tour.SetCurrentInstrument`** never fired in 4 gigs, even when the instrument changed. The instrument is set some other way. **[seen]**
+- **`OfferedSongsId`** was empty at every hook, even though the offers show in Player.log. **[open]**
 
 ## 3. Players in a Tour gig
 
-- On the Tour timeline: `ActivePlayerCount = 1`, slot 0 = the profile player (`LocalPlayer`, PS3 Guitar Hero guitar, layout `PS3GuitarHeroGuitar`). **[seen]**
-- **Difficulty is overwritten at gig launch.** At `StartSong` the player's difficulty was `Easy` (the profile). At `SpawnPlayers` it was `Hard`, which matches `Tour.Difficulty`. The gameplay selection (`GetInstrumentSelection`) was also `Hard`. So somewhere between `StartSong` and `SpawnPlayers`, the Tour pushes its difficulty onto the player. Where exactly is **[open]**. It matters for co-op: each player keeping their own difficulty would need this step to be per-player.
-- The instrument comes from `Tour._currentInstrument` = `FiveFretGuitar` = the player's profile instrument. **[seen]** For a second player, the instrument is **[open]**.
+- On the Tour timeline: `ActivePlayerCount = 1`, slot 0 = the profile player. **[seen]**
+- **The Tour pushes its settings onto the player at gig launch.** Between `StartSong` and `SpawnPlayers`, three player fields change. **[seen]** Where exactly this happens is **[open]**, and it matters for co-op, where each player should keep their own settings.
+  - **Difficulty** becomes `Tour.Difficulty`: profile `Easy` → `Hard`.
+  - **Instrument** becomes `Tour._currentInstrument`. For the boss song "Kiss Me", `SetCurrentSong` set it to `FiveFretRhythm`, and the player switched from `FiveFretGuitar` to `FiveFretRhythm` at launch. Whether the song dictates the part or the player picked it is **[open]**.
+  - **Modifiers:** the boss mod `BossMod.ShitUp` showed up as the player's modifier `ToTheRight` (`selection_modifiers`). It was back to `None` at the next launch. **Boss mods are applied per player.**
 - `GameplayManager` in Tour had 1 controller, 1 highway, 1 band engine and 1 player-index entry, the same structure Quickplay uses. **[seen]**
-- **Second controller on the Tour screen:** not tested yet. `CampaignMenuManager.RemoveNewPlayer` didn't fire. **[open]**
+- **Second controller on the Tour screen:** not tested yet. `CampaignMenuManager.RemoveNewPlayer` never fired. **[open]**
 
 ## 4. Gig result → Tour
 
-- `GameplayManager.FinishSong`: band score 195153, 6 stars, accuracy 0.966, 456/472 notes. `performance_server_active = false`. **[seen]**
-- `Tour.FinishSong` gets a `TourSongResult`:
-  - `SongId`, `IsValid() = true`, `CurrencyRewarded = 49`, `StarsMultiplier = 1`.
-  - **One** `PlayerStats` (`PlayerResult`) with name, instrument, difficulty, score, stars, accuracy, max streak and failed. Its `slot` is an empty string. **[seen]**
-- After `FinishSong`, `TourStats` changed: `TotalScore = 195153` (= the band score), `HighestStreak = 93` (= `max_streak`), `Currency = 64` (= `CurrencyEarned`). **[seen]** `CurrencyRewarded` was only 49, so 15 came from somewhere else (crowd desires? Bless?). **[open]**
-- `CurrentBaseScore = 44799` was set when the gig loaded, before play. **[inferred]** It's the score target or goal for the gig.
-- The game also logged `[TourXp] Added 240 XP (3 min, passed True, boss False, final boss False)`. **[seen]**
-- **Co-op impact:** the result type holds a single player's stats. With a band, Phase 3 must either fold the band's totals into one `PlayerResult`, or find where the Tour reads `PlayerStats` and feed it the band result. **[inferred]**
+- `Tour.FinishSong` gets a `TourSongResult`: `SongId`, `IsValid()`, `CurrencyRewarded`, `StarsMultiplier`, and **one** `PlayerStats` (`PlayerResult`: name, instrument, difficulty, modifiers, score, stars, accuracy, max streak, failed; `slot` is an empty string). **[seen]**
+- **`TotalScore` is the sum of gig scores:** 195153 + 221089 + 135593 = 551835. A failed gig adds 0. **[seen]**
+- **Currency:** each gig adds `CurrencyRewarded` plus a bonus. **[seen]** The source of the bonus (crowd desires?) is **[open]**.
 
-## 5. Quickplay band, for comparison (2 local players) [seen]
+  | Gig | `CurrencyRewarded` | Currency gained | Bonus |
+  |---|---|---|---|
+  | 1 | 49 | +64 | 15 |
+  | 2 | 47 | +62 | 15 |
+  | 3 | 50 | +55 | 5 |
+  | Failed gig | 0 | 0 | — |
+
+  `CurrencyEarned` is the running total (64, 126, 181).
+- **The streak carries over between gigs:** each gig loads with `Set current streak from tour. Value: N`, where N is the previous gig's end streak (67, 52, 31). `HighestStreak` keeps the run's best `max_streak`. **[seen]**
+- `CurrentBaseScore` is set when each gig loads (44799, 50875, 22098 for the boss, 43353). **[inferred]** It's the gig's score goal.
+- **Fail:**
+  - `GameplayManager` reported `player_fail_count = 1` and `is_tour_failing_out = true`.
+  - `PlayerStats.failed = true`, with score 0 and currency 0.
+  - The Tour went to `Fail`, and `FinishTour` followed.
+  - That gig ended after about 14 s with 0 notes hit, and Player.log shows about 400 `Pause state was not synchronized to song player properly! Fixing.` warnings. Whether it was failed in play or quit from the pause menu is **[open]**, as is whether that warning also appears without mods.
+- **Co-op impact [inferred]:**
+  - **The result holds one player's stats.** Phase 3 must either fold the band's result into one `PlayerResult`, or find where the Tour reads it and feed it band totals.
+  - **The carried streak and `is_tour_failing_out` are single values.** Co-op needs rules for "band streak" and "when does the band fail the Tour". These are Phase 2 questions.
+
+## 5. Shop, inspirations and consumables [seen]
+
+- **Shopping happens in the `Lounge` state** (between `SetCurrentSong` and `StartSong`). It triggers no hooked method and no state change. It shows up only as differences between dumps.
+  - Gig 2: −45 currency, +`HelpingHand` inspiration.
+  - Gig 3: −80, +`BeyondCapacity`, +`StreakGuard`, +`EnergyDrink` consumable.
+  - Gig 4: −45, +`Killswitch`, +`Yellow`/`Orange`/`RedCharm` consumables.
+- **Consumables are used at gig start:** `EnergyDrink` was in the list at `StartSong` and gone by `SpawnPlayers`. The three charms were still there after the failed gig. **[seen]** Why is **[open]**.
+- Inspirations are kept for the run. Whether they act per player or on the whole band is a Phase 2 question (RECON §3, question 6).
+
+## 6. Quickplay band, for comparison (2 local players) [seen]
 
 - `Type = Quickplay`, 2 controllers, 2 highways, 2 band engines, `ActivePlayerCount = 2`.
 - Slot 0: Porpus, PS3 GH guitar, `FiveFretGuitar` Hard.
 - Slot 1: **Guest** (`is_guest = true`), PDP Rock Band guitar (layout `PS4RockBandGuitar`), `FiveFretRhythm` Expert.
-- Each player kept their own instrument and difficulty.
-- **Mixed instruments and devices work natively on Linux.**
-- `GameplayManager` builds its band from `PlayerContainer` in both modes, so Tour is single-player because only one player is in the container, not because the gameplay scene is limited to one. This is consistent with RECON §6. Confirming the launch path is Phase 2. **[inferred]**
+- Each player kept their own instrument and difficulty. Mixed devices work natively on Linux.
+- `GameplayManager` builds its band from `PlayerContainer` in both modes. So Tour is single-player because only one player is in the container, not because the gameplay scene is limited to one. This is consistent with RECON §6. Confirming the launch path is Phase 2. **[inferred]**
 
-## 6. Online calls seen during a Tour gig
+## 7. Online calls seen during a Tour run
 
-- The game wasn't logged in (`[ApiClient.Auth] Authorization failed`, `Player is Not logged in. Cannot gather leaderboard info.`). `_performanceServerJson` stayed null in both Tour and Quickplay. So this session **didn't show** whether Tour uploads scores when logged in. **[open]**
-- After the Tour gig, the game tried to send analytics: `[ApiClient:Analytics] Submitted gameplay sessions: accepted=0, rejected=1`. Phase 3 must also cover this analytics submission for co-op runs, not just the leaderboard stream (`GameplayAnalyticsReporter.TrySubmit`, RECON §7). **[seen]**
+- The game wasn't logged in (`[ApiClient.Auth] Authorization failed`, `Player is Not logged in`). `_performanceServerJson` stayed null in every gig. Whether Tour streams scores when logged in is **[open]**.
+- **After every Tour gig, including the failed one,** the game tried to submit gameplay analytics (`Submitted gameplay sessions: accepted=0, rejected=1`). Phase 3 must block this for co-op runs as well as the leaderboard stream (`GameplayAnalyticsReporter.TrySubmit`, RECON §7). **[seen]**
 
-## 7. Still needed for Phase 1 sign-off
+## 8. Still open after Phase 1
 
-1. A second controller pressed on the Tour timeline. What happens on screen, and does `campaign_remove_new_player` appear in the log?
-2. A longer run: 3 or more gigs including a shop or reward pick, ideally through to a win or a fail, so `Win`/`Fail`, the shops and `run_end` are covered.
-3. Whether the game crashes on quit without BepInEx too. Plugin 0.1.1 sessions end with a `SIGABRT` while shutting down (`NativeThreadAbortException`, after the save). Progress isn't affected. That session was closed with Alt+F4; quitting from the menu is the next comparison. See PROGRESS.md.
+1. **Second controller on the Tour timeline:** what happens on screen, and does `campaign_remove_new_player` appear? This fits Phase 2's join/leave logging if not done before.
+2. **The `Win` path and `run_end` on a win.** That needs a full 15-song run, so it isn't required for Phase 1.
+3. **Where the Tour pushes difficulty, instrument and boss modifiers onto the player** (§3).
+4. **The currency bonus source** (§4), `TourSize`, and `OfferedSongsId` being empty.
+5. **Game crash on quit:** it happens with Alt+F4 **and with a normal menu quit** (`SIGABRT`, `NativeThreadAbortException`, after the save). Next step: one quit without BepInEx to see if the vanilla game does the same.

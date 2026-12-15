@@ -5,7 +5,7 @@
 | Phase | Status |
 |---|---|
 | 0. Recon | Done. See [RECON.md](RECON.md) |
-| 1. Map Tour Mode at runtime | **In progress.** Logger 0.1.1 works on the native Linux build; first [TOUR_MODEL.md](TOUR_MODEL.md) written from real logs. Waiting for a longer run and the second-controller test |
+| 1. Map Tour Mode at runtime | **Ready for review.** Logger 0.1.1 works on the native Linux build. [TOUR_MODEL.md](TOUR_MODEL.md) is built from two real sessions: 4 gigs, the shop, a boss, a venue change and a run lost to a fail. Open: the second-controller test on the Tour screen (can move into Phase 2) |
 | 2. Map local band play | Not started |
 | 3. MVP co-op gigs | Not started |
 | 4. Co-op Tour flow | Not started |
@@ -93,7 +93,28 @@ The scripts were tested here against a synthetic fake game folder and synthetic 
   - **4:** which screen appears after a gig.
   - **9:** what "Signature Sound" refers to in code.
   - Plus the new open items in TOUR_MODEL.md §2–4.
-- **Game crashes on quit:** after `Shutting down...`, the game aborts (`SIGABRT`, `terminate called after throwing an instance of 'il2cpp::vm::Thread::NativeThreadAbortException'`). It happens after the autosave and isn't known to lose progress. Unknown whether it happens without BepInEx (could be BepInEx's managed threads at IL2CPP shutdown). That session was closed with Alt+F4. The log still shows the game's normal `Shutting down...` sequence, so Alt+F4 may or may not matter. **Next:** quit from the in-game menu and compare. Only if it still aborts, try once without BepInEx (`doorstop_config.ini` `enabled = false`).
+- **Game crashes on quit:** after `Shutting down...`, the game aborts (`SIGABRT`, `terminate called after throwing an instance of 'il2cpp::vm::Thread::NativeThreadAbortException'`). It happens after the autosave and isn't known to lose progress. Unknown whether it happens without BepInEx (could be BepInEx's managed threads at IL2CPP shutdown). The first such session was closed with Alt+F4. **The second was quit from the menu and aborted the same way** (`terminate called recursively`, `NativeThreadAbortException`), so Alt+F4 isn't the cause. **Next:** quit once without BepInEx (`doorstop_config.ini` `enabled = false`) to see whether the vanilla game does it too.
+### Step 4: a longer run (2026-12-15)
+
+- Session `tour-20261215-005812.jsonl`:
+  - **Resumed** the saved Tour from step 3.
+  - Used the shop three times.
+  - Passed gig 2 and gig 3; gig 3 was the venue boss, with `BossMod.ShitUp` and the instrument switched to `FiveFretRhythm`.
+  - Moved to venue 1 (DiveBar).
+  - Failed gig 4, which ended the run: `GameState = Fail`, then `Tour.FinishTour`.
+- **New in TOUR_MODEL.md:**
+  - Tour structure: 15 songs, 3 per venue, the third is a boss.
+  - Resume vs new run.
+  - Shopping happens in `Lounge` with no state change.
+  - Consumables are used at gig start.
+  - The streak carries over between gigs.
+  - `TotalScore` is the sum of gig scores; `FinalScore` = `TotalScore` × difficulty multiplier × size multiplier.
+  - On a fail, `FinishSong` sets `Fail` without `NextGameState`.
+  - **The Tour pushes difficulty, instrument and boss modifiers onto the player at gig launch**: boss mods become per-player modifiers.
+  - Analytics are submitted after every gig.
+- **Logger gap:** `run_start` also fires on resume. It's told apart by `song_results_count`, so no code change for now.
+- The second-controller test wasn't done in this session.
+
 - **Online calls in a Tour gig:** the game tried to send gameplay analytics (`accepted=0, rejected=1`). This was rejected because the game wasn't logged in. Phase 3's upload block must also cover analytics, not only the leaderboard stream.
 
 ## Decisions and notes
@@ -135,6 +156,10 @@ Hypothesis: something switches the guitar's Bluetooth report mode, and the guita
 The mod's work isn't blocked: gamepads are a supported Tour instrument (`CampaignType.Gamepad`), so Phase 1 and 2 testing can use two gamepads. Once the logger runs, its `device_layout` field shows which Input System layout the game assigned to each player's device.
 
 ## Needs human decision
+
+0. **Phase 1 review** (2026-12-15). Read [TOUR_MODEL.md](TOUR_MODEL.md) and decide:
+   - Whether to sign off Phase 1 now.
+   - Whether the second-controller test on the Tour screen happens before Phase 2 or as part of Phase 2's join/leave logging.
 
 1. **Approve the tool downloads** in `tools/phase0/01-get-tools.sh`:
    - Cpp2IL, newest release from github.com/SamboyCoding/Cpp2IL (Linux build). Set `CPP2IL_TAG` to pin a version.
