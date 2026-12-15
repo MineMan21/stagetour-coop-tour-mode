@@ -5,7 +5,7 @@
 | Phase | Status |
 |---|---|
 | 0. Recon | Done. See [RECON.md](RECON.md) |
-| 1. Map Tour Mode at runtime | **Ready for review.** Logger 0.1.1 works on the native Linux build. [TOUR_MODEL.md](TOUR_MODEL.md) is built from two real sessions: 4 gigs, the shop, a boss, a venue change and a run lost to a fail. Open: the second-controller test on the Tour screen (can move into Phase 2) |
+| 1. Map Tour Mode at runtime | **Done, waiting for review.** Logger 0.1.1 works on the native Linux build. [TOUR_MODEL.md](TOUR_MODEL.md) is built from three real sessions: 4 gigs, the shop, a boss, a venue change, a run lost to a fail, and the single-player enforcement |
 | 2. Map local band play | Not started |
 | 3. MVP co-op gigs | Not started |
 | 4. Co-op Tour flow | Not started |
@@ -89,7 +89,7 @@ The scripts were tested here against a synthetic fake game folder and synthetic 
   - **8:** a 2-player Quickplay has 2 controllers, 2 player-index entries and 2 engines.
   - **10:** two guitars join as separate players (native Linux, not Proton).
 - **Still open:**
-  - **1:** second controller on the Tour screen; not tried yet.
+  - **1:** answered in step 5.
   - **4:** which screen appears after a gig.
   - **9:** what "Signature Sound" refers to in code.
   - Plus the new open items in TOUR_MODEL.md §2–4.
@@ -114,6 +114,13 @@ The scripts were tested here against a synthetic fake game folder and synthetic 
   - Analytics are submitted after every gig.
 - **Logger gap:** `run_start` also fires on resume. It's told apart by `song_results_count`, so no code change for now.
 - The second-controller test wasn't done in this session.
+
+### Step 5: second controller in Tour (2026-12-15)
+
+- Session `tour-20261215-011644.jsonl`. In the Tour menu, a second guitar was refused with a "single player only" message.
+- `CampaignMenuManager.RemoveNewPlayer` fired 3 times, for slot 1 (`Guest`). The player was **already in `PlayerContainer`** (`ActivePlayerCount = 2`) when it fired.
+- So the join layer accepts the player and the Tour menu kicks them. This answers RECON question 1. Details are in TOUR_MODEL.md §3.
+- The quit crash happened again with a normal quit.
 
 - **Online calls in a Tour gig:** the game tried to send gameplay analytics (`accepted=0, rejected=1`). This was rejected because the game wasn't logged in. Phase 3's upload block must also cover analytics, not only the leaderboard stream.
 
@@ -157,9 +164,7 @@ The mod's work isn't blocked: gamepads are a supported Tour instrument (`Campaig
 
 ## Needs human decision
 
-0. **Phase 1 review** (2026-12-15). Read [TOUR_MODEL.md](TOUR_MODEL.md) and decide:
-   - Whether to sign off Phase 1 now.
-   - Whether the second-controller test on the Tour screen happens before Phase 2 or as part of Phase 2's join/leave logging.
+0. **Phase 1 review** (2026-12-15). Read [TOUR_MODEL.md](TOUR_MODEL.md) and sign off, or list what's missing. Phase 2 (map local band play) starts only after sign-off.
 
 1. **Approve the tool downloads** in `tools/phase0/01-get-tools.sh`:
    - Cpp2IL, newest release from github.com/SamboyCoding/Cpp2IL (Linux build). Set `CPP2IL_TAG` to pin a version.

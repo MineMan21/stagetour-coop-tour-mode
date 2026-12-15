@@ -13,6 +13,7 @@ Source sessions:
 |---|---|
 | `tour-20261215-003957.jsonl` | New Tour (Shred, Hard, Debut, seed 3418927306). Gig 1 passed, then left to the menu. Then one 2-player Quickplay song |
 | `tour-20261215-005812.jsonl` | **Same Tour resumed** from the save. Shop purchases, gig 2 passed, gig 3 (boss) passed, gig 4 (first song of venue 2) failed. The run ended in `Fail` |
+| `tour-20261215-011644.jsonl` | Second guitar pressed in the Tour menu; the game refused it |
 
 ## 1. Where the state lives
 
@@ -83,7 +84,13 @@ Leave to menu mid-run:
   - **Instrument** becomes `Tour._currentInstrument`. For the boss song "Kiss Me", `SetCurrentSong` set it to `FiveFretRhythm`, and the player switched from `FiveFretGuitar` to `FiveFretRhythm` at launch. Whether the song dictates the part or the player picked it is **[open]**.
   - **Modifiers:** the boss mod `BossMod.ShitUp` showed up as the player's modifier `ToTheRight` (`selection_modifiers`). It was back to `None` at the next launch. **Boss mods are applied per player.**
 - `GameplayManager` in Tour had 1 controller, 1 highway, 1 band engine and 1 player-index entry, the same structure Quickplay uses. **[seen]**
-- **Second controller on the Tour screen:** not tested yet. `CampaignMenuManager.RemoveNewPlayer` never fired. **[open]**
+- **Single-player enforcement: a second player is let in, then kicked by the Tour menu.**
+  - **[seen]** In the Tour menu (save slot loaded, no run started), the human pressed a button on a second guitar. The game said Tour is **single player only** and didn't let it join.
+  - **[seen]** `CampaignMenuManager.RemoveNewPlayer(player, slot)` fired 3 times. Each time it was for slot 1, a `Guest` `LocalPlayer` on the PS3 GH guitar, and **`players_before` already showed `ActivePlayerCount = 2`**. So the generic input/join layer adds the player to `PlayerContainer`, and the Tour menu removes them afterwards.
+  - **[static]** `RemoveNewPlayer` has a compiler-generated callback `<RemoveNewPlayer>b__0(Dialog)`, and the class holds a `DialogManager`. **[inferred]** So it opens the "single player only" dialog and removes the player when the dialog closes.
+  - **[static]** `CampaignMenuManager` owns every Tour page: the new-tour menu, lounge (timeline), post-song, end and shop pages. It also has `OnEnable`/`OnDisable`, which most likely subscribe it to the player-added event. **[inferred]** So the same rule applies on every Tour screen, not only the menu.
+  - **[seen]** In this session the PDP Jaguar was slot 0 (Porpus) and the PS3 guitar was the guest. The profile player gets whichever device joined first.
+  - **Co-op impact [inferred]:** this is the main seam for letting players 2–4 into a Tour. Phase 3 can skip `RemoveNewPlayer` for co-op runs (a prefix that returns false). But everything after it then sees more than one player: the settings push in this section, results in §4, and the streak and fail rules. Phase 2 maps those.
 
 ## 4. Gig result → Tour
 
@@ -134,7 +141,7 @@ Leave to menu mid-run:
 
 ## 8. Still open after Phase 1
 
-1. **Second controller on the Tour timeline:** what happens on screen, and does `campaign_remove_new_player` appear? This fits Phase 2's join/leave logging if not done before.
+1. ~~Second controller on the Tour screen~~: answered (§3). Still open: whether the dialog appears before or after removal. Phase 2's join/leave logging will show it.
 2. **The `Win` path and `run_end` on a win.** That needs a full 15-song run, so it isn't required for Phase 1.
 3. **Where the Tour pushes difficulty, instrument and boss modifiers onto the player** (§3).
 4. **The currency bonus source** (§4), `TourSize`, and `OfferedSongsId` being empty.
