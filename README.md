@@ -2,7 +2,7 @@
 
 Adds 2 to 4 player **local** co-op (one PC, one controller or instrument per player) to Stage Tour's Tour Mode by reusing the game's existing local band system. No online play. Co-op runs never submit to leaderboards.
 
-**Status:** Phase 0 (recon) done, awaiting review. There is no plugin yet. See [PROGRESS.md](PROGRESS.md) and [PLAN.md](PLAN.md).
+**Status:** Phase 1. The plugin is a read-only **Tour logger** for research; it doesn't add co-op yet. See [PROGRESS.md](PROGRESS.md) and [PLAN.md](PLAN.md).
 
 ## Requirements
 
@@ -40,12 +40,38 @@ These scripts only **read** the game folder. They write to `dump/`, `interop-src
    | `05-extract-and-pack.sh` | Builds a signatures-only index (no method bodies) and packs `recon-out.tar.gz` |
 5. Send `recon-out.tar.gz` back for analysis.
 
+## Building and installing the plugin (Linux, in the distrobox)
+
+Needs the .NET 8 SDK (the plugin targets `net6.0`, which the .NET 8 SDK can build). The game must have BepInEx be.793 installed and have been started once, so that `BepInEx/interop/` exists.
+
+```bash
+tools/build.sh
+```
+```bash
+tools/deploy.sh
+```
+
+`build.sh` reads the game path from `GAME_DIR` (default `~/.local/share/Steam/steamapps/common/STAGE TOUR`, or set it in `tools/local.env`). `deploy.sh` copies `StageTourCoop.dll` to `BepInEx/plugins/StageTourCoop/`. To uninstall, delete that folder.
+
+### Configuration
+
+After the first run, edit `BepInEx/config/stagetour.coop.tourmode.cfg`:
+
+| Section | Key | Default | Meaning |
+|---|---|---|---|
+| General | Enabled | true | Master switch. When false, no patches are applied |
+| Logging | TourLogger | true | Phase 1 research logger (read-only) |
+| Logging | WriteJsonFile | true | Also write events to `BepInEx/StageTourCoop/logs/tour-*.jsonl` |
+| Logging | LogStateToBepInExLog | true | Write full state dumps to `LogOutput.log` (otherwise only event names) |
+
 ## Repository layout
 
 ```
 CLAUDE.md      short pointer for the coding agent
 PLAN.md        project brief and phase plan
 PROGRESS.md    phase status, decisions, answered questions
+HOOKS.md       every patched method
+RECON.md       Phase 0 findings
 tools/         build, deploy and recon scripts (Linux now; Windows equivalents later)
-src/           the plugin (from Phase 1)
+src/           the plugin
 ```

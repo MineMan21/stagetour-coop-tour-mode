@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    BepInEx 6 (be.793) IL2CPP plugin.
+    References come straight from the installed game (BepInEx/core and the generated
+    BepInEx/interop), so nothing is downloaded from a BepInEx NuGet feed and the
+    versions always match the install. Set the game folder with:
+      dotnet build -p:GameDir="/path/to/STAGE TOUR"
+    or the GAME_DIR environment variable (tools/build.sh does this for you).
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <AssemblyName>StageTourCoop</AssemblyName>
+    <RootNamespace>StageTourCoop</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <GameDir Condition="'$(GameDir)' == ''">$(GAME_DIR)</GameDir>
+    <GameDir Condition="'$(GameDir)' == ''">$(HOME)/.local/share/Steam/steamapps/common/STAGE TOUR</GameDir>
+    <BepInExCore>$(GameDir)/BepInEx/core</BepInExCore>
+    <BepInExInterop>$(GameDir)/BepInEx/interop</BepInExInterop>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="BepInEx.Core"><HintPath>$(BepInExCore)/BepInEx.Core.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="BepInEx.Unity.IL2CPP"><HintPath>$(BepInExCore)/BepInEx.Unity.IL2CPP.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="0Harmony"><HintPath>$(BepInExCore)/0Harmony.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppInterop.Runtime"><HintPath>$(BepInExCore)/Il2CppInterop.Runtime.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Il2CppInterop.Common"><HintPath>$(BepInExCore)/Il2CppInterop.Common.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+
+  <!-- Every generated interop assembly (game code, Unity, Il2Cppmscorlib, ...).
+       A file path in Include is resolved directly, no HintPath needed. -->
+  <ItemGroup>
+    <Reference Include="$(BepInExInterop)/*.dll" Private="false" />
+  </ItemGroup>
+
+  <Target Name="CheckGameDir" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(BepInExCore)/BepInEx.Unity.IL2CPP.dll')"
+           Text="BepInEx core not found at '$(BepInExCore)'. Pass -p:GameDir=... or set GAME_DIR." />
+    <Error Condition="!Exists('$(BepInExInterop)/RebirthClient.Common.dll')"
+           Text="Interop assemblies not found at '$(BepInExInterop)'. Start the game once with BepInEx installed." />
+  </Target>
+
+</Project>

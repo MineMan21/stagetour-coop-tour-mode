@@ -4,8 +4,8 @@
 
 | Phase | Status |
 |---|---|
-| 0. Recon | **Done, awaiting review.** See [RECON.md](RECON.md) |
-| 1. Map Tour Mode at runtime | Not started |
+| 0. Recon | Done. See [RECON.md](RECON.md) |
+| 1. Map Tour Mode at runtime | **In progress.** Logger plugin written; waiting for the human to build it and send logs |
 | 2. Map local band play | Not started |
 | 3. MVP co-op gigs | Not started |
 | 4. Co-op Tour flow | Not started |
@@ -50,8 +50,22 @@ The scripts were tested here against a synthetic fake game folder and synthetic 
   ```
   then `ilspycmd -t <FullName> -r ... "$D" > <FullName>.cs` for each name it prints.
 
+## Phase 1 log
+
+### Step 1: plugin project and Tour logger (written, not yet built)
+
+- `src/StageTourCoop/` is a BepInEx 6 IL2CPP plugin targeting `net6.0`. It references `BepInEx/core` and every `BepInEx/interop/*.dll` **directly from the game folder**, so no BepInEx NuGet feed is needed and the versions always match the install. The StageTourRemapper csproj wasn't available (codeberg is blocked from the agent's session); the project follows the standard BepInEx 6 IL2CPP layout.
+- `tools/build.sh` and `tools/deploy.sh` build the plugin and copy it to `BepInEx/plugins/StageTourCoop/`.
+- 11 read-only hooks, listed in [HOOKS.md](HOOKS.md). Each is applied on its own, so a missing method disables only that hook.
+- Output: `[tour] {...}` lines in `LogOutput.log`, plus `BepInEx/StageTourCoop/logs/tour-<timestamp>.jsonl`.
+- Config (`BepInEx/config/stagetour.coop.tourmode.cfg`): `[General] Enabled`, `[Logging] TourLogger`, `WriteJsonFile`, `LogStateToBepInExLog`.
+- **Not compiled by the agent:** the cloud session has neither the game's DLLs nor the .NET SDK. The first build happens on the game machine, so expect a round of compile fixes.
+- `TOUR_MODEL.md` will be written from the logs once they come back.
+
 ## Decisions and notes
 
+- **Plugin references come from the game folder.** No NuGet BepInEx packages; `GameDir` comes from `GAME_DIR` or `-p:GameDir=`.
+- **Phase 1 hooks only use synchronous `void` methods.** No `async`/`UniTask` methods, and no struct-returning methods, to avoid Il2CppInterop detour problems.
 - **Tour = `Campaign`.** All Tour code uses the Campaign names (`CampaignState`, `Tour`, `TourTimelineMenu`). The docs use "Tour" for the feature and the code names for hooks.
 - **Dev box:** Ubuntu 24.04 distrobox, with .NET 8 and python3 from Ubuntu's own packages. Ubuntu was picked over Fedora because the `ubuntu:24.04` image tag and the `dotnet-sdk-8.0` package name are stable.
 - **Dumpers:** Cpp2IL (diffable-cs output) is the primary dumper. Il2CppDumper's last release supports metadata only up to v29, so the script skips it on newer metadata. If Ghidra symbol import (`script.json`) is needed for v31+ metadata, pick a tool then.
