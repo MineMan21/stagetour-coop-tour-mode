@@ -102,6 +102,8 @@ These hooks **change game behaviour**. They're applied when `[Coop] Enabled = tr
 
 **Called, not hooked:** `PlayerContainer._players` (array slots written by C8), `PlayerContainer.RemoveLocalPlayer(LocalPlayer)`, `GameplayManager.CancelPerformanceServer(string)`, the `Profile.Instrument` and `Profile.Difficulty` setters, the `TourStats.TotalScore` setter, `TourSongResult.IsValid()`, the `ResultStats` / `PlayerResultStats` field wrappers (C7), `IEngineControl.GetConfig()` and the `HealthBar` health fields (C4), and Unity `RectTransform` properties (C11).
 
-**Phase 2 research hooks:** rows 11–25 stay as optional logging (`[Logging] BandLogger`). Co-op doesn't depend on them. Phase 5 can drop them from the default install.
+**Phase 2 research hooks:** rows 11–25 stay as optional logging (`[Logging] BandLogger`), **off by default since 0.3.3**: with them on, the game crashed at boot while loading profiles (`PlayerContainer.LoadRoutine`) in the 0.3.2 test, before any hook wrote its trace line. Turning off only the three `Profile_Set*` hooks didn't help; turning off the whole group did. Which row is at fault isn't known. Co-op doesn't depend on them. Phase 5 can drop them from the default install.
+
+**Off by default since 0.3.3:** C10 `Coop_TourEntry` (crashes, see its row). New config files get `false`; existing ones keep their value.
 
 **Still not hooked for upload blocking:** `StartPerformanceServer` / `EndPerformanceServer` and `RebirthApiManager.SubmitGameplayAnalytics` return `UniTask`, and `GameplayAnalyticsReporter.TrySubmit` takes a struct. The online gate covers them instead: co-op never runs while logged in, and while offline the backend rejects every submission (seen in Phase 1 step 5).

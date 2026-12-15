@@ -77,7 +77,7 @@ After the first run, edit `BepInEx/config/stagetour.coop.tourmode.cfg`:
 | Logging | WriteJsonFile | true | Also write events to `BepInEx/StageTourCoop/logs/tour-*.jsonl` |
 | Logging | LogStateToBepInExLog | true | Write full state dumps to `LogOutput.log` (otherwise only event names) |
 | Logging | TraceHooks | true | Write a `{"trace": ...}` line to the JSON log when a hook is entered, before it reads game state (locates native crashes) |
-| Logging | BandLogger | true | Phase 2 research logger (read-only): join/leave, devices, per-player settings, band launch, fails, per-player results. Needs TourLogger |
+| Logging | BandLogger | false | Phase 2 research logger (read-only): join/leave, devices, per-player settings, band launch, fails, per-player results. Needs TourLogger. Off since 0.3.3: it crashed the game at boot |
 | Coop | Enabled | true | Local co-op in Tour gigs (Phase 3). Only works while the game is offline (not logged in) |
 | Coop | BandFailRule | true | Co-op fail rule (like Quickplay no-fail): a player whose meter hits zero is out for the rest of the song; the gig is lost only when every player is out. False = the Tour's rule (one fail ends the gig) |
 | Coop | ScoreDivideByPlayers | true | Divide the score a co-op gig adds to the Tour by the number of players |

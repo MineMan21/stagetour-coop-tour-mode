@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
@@ -45,8 +46,8 @@ public class Plugin : BasePlugin
         TraceHooks = Config.Bind("Logging", "TraceHooks", true,
             "Write a short line to the JSON log file each time a hook is entered, before any game state is read. Helps locate native crashes.");
 
-        BandLoggerEnabled = Config.Bind("Logging", "BandLogger", true,
-            "Phase 2 research logger: join/leave, device assignment, per-player settings, band launch, fails and per-player results. Read-only. Needs TourLogger = true.");
+        BandLoggerEnabled = Config.Bind("Logging", "BandLogger", false,
+            "Phase 2 research logger: join/leave, device assignment, per-player settings, band launch, fails and per-player results. Read-only. Needs TourLogger = true. Off by default since 0.3.3: with it on, the game crashed at boot while loading profiles (PROGRESS Phase 3 step 6).");
 
         CoopEnabled = Config.Bind("Coop", "Enabled", true,
             "Phase 3: let 2-4 local players play Tour gigs together. Only works while the game is offline (not logged in), so co-op scores can never reach a leaderboard.");
@@ -101,13 +102,17 @@ public class Plugin : BasePlugin
         }
     }
 
+    /// <summary>Hooks that ship switched off because they crashed the game in a test. Only affects new config files.</summary>
+    private static readonly HashSet<Type> DefaultOffHooks = new() { typeof(CoopExtras.Coop_TourEntry) };
+
     private void ApplyHooks(Type[] patches, string group, ref int ok, ref int failed, ref int skipped)
     {
         foreach (var patch in patches)
         {
             // One switch per hook, so a hook that crashes the game can be turned off without a rebuild.
-            var on = Config.Bind("Hooks", patch.Name, true,
-                $"Apply this {group} hook. See HOOKS.md for what it does.");
+            bool defaultOn = !DefaultOffHooks.Contains(patch);
+            var on = Config.Bind("Hooks", patch.Name, defaultOn,
+                $"Apply this {group} hook. See HOOKS.md for what it does." + (defaultOn ? "" : " Off by default: known to crash the game (see HOOKS.md)."));
             if (!on.Value)
             {
                 skipped++;

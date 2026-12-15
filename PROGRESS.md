@@ -7,7 +7,7 @@
 | 0. Recon | Done. See [RECON.md](RECON.md) |
 | 1. Map Tour Mode at runtime | Done, signed off 2026-12-15. Logger 0.1.1 works on the native Linux build. [TOUR_MODEL.md](TOUR_MODEL.md) is built from three real sessions: 4 gigs, the shop, a boss, a venue change, a run lost to a fail, and the single-player enforcement |
 | 2. Map local band play | Done, reviewed 2026-12-15. [BAND_MODEL.md](BAND_MODEL.md). The human chose approach A (decisions below) |
-| 3. MVP co-op gigs | In progress. 0.3.1 (with the xref dump off): the first real 2-player Tour gig ran. 0.3.2 fixes the four issues from that test (step 4). Its main-menu Tour entry hook (C10) crashes the game (step 5); C10 is off for testing |
+| 3. MVP co-op gigs | In progress. 0.3.1 (with the xref dump off): the first real 2-player Tour gig ran. 0.3.2 fixes the four issues from that test (step 4). Its main-menu Tour entry hook (C10) crashes the game (step 5); C10 and the band logger are off for testing (steps 5–6) |
 | 4. Co-op Tour flow | Not started |
 | 5. Balance and polish | Not started |
 
@@ -245,6 +245,13 @@ The scripts were tested here against a synthetic fake game folder and synthetic 
 - Next code version: C10 off by default, or replaced.
 
 **Open question 15:** what was on screen just before the crash (did the Tour sub-menu with the Tour types appear; was a button pressed)?
+
+### Step 6: boot crash with the band logger, plugin 0.3.3 (2026-12-15)
+
+- After the step 5 crash, every boot crashed while the game loaded player profiles (Player.log stops at `Starting the PlayerContainer.LoadRoutine`). The JSON log had no trace line after `coop_loaded`.
+- Bisect by the human: `[General] Enabled = false` booted. Turning off the three `Profile_Set*` hooks did **not** help. `[Logging] BandLogger = false` fixed it, with every other hook on (including all co-op hooks).
+- So one of the Phase 2 research hooks (rows 11–25) crashes at boot in the current game state. It didn't in earlier sessions, so something saved since then (likely at the step 5 crash) changes what runs during profile loading. Which hook isn't known; co-op doesn't need any of them.
+- **0.3.3:** `BandLogger` defaults to off, and C10 `Coop_TourEntry` defaults to off (new config files only). No other code change. The human's config already has both off, so 0.3.2 keeps working there without a rebuild.
 
 **Open questions for the 2-player test** (static analysis can't answer these; 1–9 from steps 1–3):
 1. Does skipping `OnPlayerFailed`/`OnPlayerRecovered` for a player who is out break anything: fail visuals on that highway, star power, or the fail-out when the whole band fails? (0.3.1: the gig went on and the meter refilled; see step 4.)
