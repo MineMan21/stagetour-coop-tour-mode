@@ -64,6 +64,18 @@ After the first run, edit `BepInEx/config/stagetour.coop.tourmode.cfg`:
 | Logging | WriteJsonFile | true | Also write events to `BepInEx/StageTourCoop/logs/tour-*.jsonl` |
 | Logging | LogStateToBepInExLog | true | Write full state dumps to `LogOutput.log` (otherwise only event names) |
 
+## Troubleshooting: guitars show up as gamepads (Linux, Proton)
+
+PS3, Wii and PS4/PS5 instruments are HID devices. Proton hides their identity unless it passes them through raw:
+
+1. In Steam, set Stage Tour → Properties → Controller → **Disable Steam Input**.
+2. Let your user open the guitars' raw devices with the rule in `tools/linux/70-stagetour-guitars.rules` (see the comments in that file for install and removal). Check with `ls -l /dev/hidraw*`: the guitar nodes should show a `+`.
+3. Add the guitars' vendor/product IDs to the launch options:
+   ```
+   WINEDLLOVERRIDES="winhttp=n,b" PROTON_ENABLE_HIDRAW=0x12ba/0x0100,0x0e6f/0x0173 %command%
+   ```
+   To find other devices' IDs, read `HID_ID` in `/sys/class/hidraw/*/device/uevent` (format `bus:vendor:product`).
+
 ## Repository layout
 
 ```

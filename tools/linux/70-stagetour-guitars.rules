@@ -1,0 +1,12 @@
+# Lets the logged-in user open rhythm-game guitars through /dev/hidraw*, so Proton's
+# PROTON_ENABLE_HIDRAW can hand the raw device to the game (and PlasticBand can
+# recognise it as a guitar instead of a generic gamepad).
+# Install: sudo cp 70-stagetour-guitars.rules /etc/udev/rules.d/
+#          sudo udevadm control --reload-rules && sudo udevadm trigger --subsystem-match=hidraw
+# Remove:  sudo rm /etc/udev/rules.d/70-stagetour-guitars.rules (then reload as above)
+# Numbered below 73 so the uaccess tag is applied by systemd-logind's seat rules.
+
+# Any device from vendor 12BA (Sony/RedOctane PS3 instruments, incl. Guitar Hero 3 PS3 dongle 12BA:0100)
+KERNEL=="hidraw*", KERNELS=="*:12BA:*.*", TAG+="uaccess"
+# PDP Rock Band 4 PS4 guitar (Fender Jaguar), USB or Bluetooth
+KERNEL=="hidraw*", KERNELS=="*:0E6F:0173.*", TAG+="uaccess"

@@ -82,6 +82,8 @@ Reported by the human while testing. Likely causes, in the order to check:
 
 **The human's guitars:** RedOctane PS3 Guitar Hero guitar (USB dongle), Hyperkin HyperJammer M07636 (PS3/PC guitar with a USB dongle), and PDP Fender Jaguar 051-064 (PS4 Rock Band 4 guitar, Bluetooth). **All three are HID devices**, so cause 2 (hidraw passthrough) is the path to try. There are no Xbox 360 guitars, so cause 3 doesn't apply. Bluetooth devices don't appear in `lsusb`; read the vendor and product IDs from `/sys/class/hidraw/*/device/uevent` instead.
 
+Measured IDs: PS3 GH3 dongle `0003:12BA:0100` (hidraw18), PDP Jaguar over Bluetooth `0005:0E6F:0173` (hidraw19). Both nodes were root-only (`crw-------`), so Proton couldn't open them. Fix attempt: udev `uaccess` rule (`tools/linux/70-stagetour-guitars.rules`) plus `PROTON_ENABLE_HIDRAW=0x12ba/0x0100,0x0e6f/0x0173`. **Result: pending.** The HyperJammer didn't appear in the list, so it was probably off.
+
 The mod's work isn't blocked: gamepads are a supported Tour instrument (`CampaignType.Gamepad`), so Phase 1 and 2 testing can use two gamepads. Once the logger runs, its `device_layout` field shows which Input System layout the game assigned to each player's device.
 
 ## Needs human decision
