@@ -7,8 +7,8 @@
 | 0. Recon | Done. See [RECON.md](RECON.md) |
 | 1. Map Tour Mode at runtime | Done, signed off 2026-12-15. Logger 0.1.1 works on the native Linux build. [TOUR_MODEL.md](TOUR_MODEL.md) is built from three real sessions: 4 gigs, the shop, a boss, a venue change, a run lost to a fail, and the single-player enforcement |
 | 2. Map local band play | Done, reviewed 2026-12-15. [BAND_MODEL.md](BAND_MODEL.md). The human chose approach A (decisions below) |
-| 3. MVP co-op gigs | In progress. 0.3.1 (with the xref dump off): the first real 2-player Tour gig ran. 0.3.2 fixes the four issues from that test (step 4). Its main-menu Tour entry hook (C10) crashes the game (step 5); C10 and the band logger are off (steps 5–6). 0.3.4 fixes the meter refill, the Tour not advancing after a gig, and the challenges size (step 7), but crashed at boot; 0.3.5 replaces its injected MonoBehaviour (step 8). 0.3.5 works: gigs are awarded, the Tour advances, an out player stays out. 0.3.6 fixes the meter flicker, the results-screen score and the whole-band fail (step 9; all confirmed in step 10). 0.3.7 moves the challenge cards to the top (step 10) |
-| 4. Co-op Tour flow | Not started |
+| 3. MVP co-op gigs | Done, signed off 2026-12-15 (plugin 0.3.7, step 11). 0.3.1 (with the xref dump off): the first real 2-player Tour gig ran. 0.3.2 fixes the four issues from that test (step 4). Its main-menu Tour entry hook (C10) crashes the game (step 5); C10 and the band logger are off (steps 5–6). 0.3.4 fixes the meter refill, the Tour not advancing after a gig, and the challenges size (step 7), but crashed at boot; 0.3.5 replaces its injected MonoBehaviour (step 8). 0.3.5 works: gigs are awarded, the Tour advances, an out player stays out. 0.3.6 fixes the meter flicker, the results-screen score and the whole-band fail (step 9; all confirmed in step 10). 0.3.7 moves the challenge cards to the top (step 10) |
+| 4. Co-op Tour flow | In progress |
 | 5. Balance and polish | Not started |
 
 ## Phase 0 log
@@ -306,6 +306,12 @@ Session `tour-20261215-150741.jsonl`, one gig (Every Little Crumb), both players
 
 **Open question for the 0.3.7 test:**
 23. Are the challenge cards at the top left now? What were `flex_before` and `flex_after`?
+
+### Step 11: 0.3.7 test; Phase 3 signed off (2026-12-15)
+
+Session `tour-20261215-152749.jsonl`. 23. **Answered: yes.** The challenges panel's `FlexLayout` was `direction=Column justify=FlexEnd`: the cards were stacked at the bottom of the tall panel. With `justify=FlexStart` they sit at the top left; the human: "it looks good". The band fail and the divided score worked again (`meter_clamp_frames` 0, the game failed the Tour out after the replay, 2,856 → 1,428).
+
+**Phase 3 signed off by the human** ("Alright it looks good! move on to Phase 4!"). What works: joining on the Tour timeline, 2-player gigs at the Tour's difficulty with per-player parts (players 2–4 on their profile's part), the out-for-the-song fail rule, whole-band fail ending the Tour, the gig result accepted and divided by players, the Tour advancing, achievements, the challenges panel top-left, and co-op refused while logged in. Parked: entering Tour mode from the main menu with 2+ players (C10 crashes).
 
 **Open questions for the 2-player test** (static analysis can't answer these; 1–9 from steps 1–3):
 1. Does skipping `OnPlayerFailed`/`OnPlayerRecovered` for a player who is out break anything: fail visuals on that highway, star power, or the fail-out when the whole band fails? (0.3.1: the gig went on and the meter refilled; see step 4.)

@@ -2,7 +2,7 @@
 
 Adds 2 to 4 player **local** co-op (one PC, one controller or instrument per player) to Stage Tour's Tour Mode by reusing the game's existing local band system. No online play. Co-op runs never submit to leaderboards.
 
-**Status:** Phase 3 (MVP co-op gigs, plugin 0.3.7). 0.3.6 tested fine: fail rule, band fail, score and Tour advance all work. 0.3.7 moves the challenge cards to the top. The research loggers from Phases 1–2 are still included. See [PROGRESS.md](PROGRESS.md) and [PLAN.md](PLAN.md).
+**Status:** Phase 3 (MVP co-op gigs, plugin 0.3.7) is done and signed off. Phase 4 (co-op Tour flow) is starting. The research loggers from Phases 1–2 are still included. See [PROGRESS.md](PROGRESS.md) and [PLAN.md](PLAN.md).
 
 ## Requirements
 
@@ -129,7 +129,7 @@ Build and deploy 0.3.7 first (see above). Keep the game offline. Tick each line 
 - [ ] The results screen and the Tour timeline after the gig look normal; you can pick the next gig.
 
 **HUD**
-- [ ] The challenge cards sit in the top-left corner (0.3.5 and 0.3.6: middle-left) and cover no highway. If it's in a bad spot, change `[Coop] ChallengesOffsetX/Y`.
+- [x] The challenge cards sit in the top-left corner and cover no highway (works since 0.3.7). If it's in a bad spot, change `[Coop] ChallengesOffsetX/Y`.
 - [ ] Play 2–3 gigs in a row as a band, including the shop between gigs.
 
 **Safety**
