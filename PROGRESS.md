@@ -7,7 +7,7 @@
 | 0. Recon | Done. See [RECON.md](RECON.md) |
 | 1. Map Tour Mode at runtime | Done, signed off 2026-12-15. Logger 0.1.1 works on the native Linux build. [TOUR_MODEL.md](TOUR_MODEL.md) is built from three real sessions: 4 gigs, the shop, a boss, a venue change, a run lost to a fail, and the single-player enforcement |
 | 2. Map local band play | Done, reviewed 2026-12-15. [BAND_MODEL.md](BAND_MODEL.md). The human chose approach A (decisions below) |
-| 3. MVP co-op gigs | Not started |
+| 3. MVP co-op gigs | In progress. Plugin 0.3.0 written (not compiled by the agent); waiting for the first 2-player test |
 | 4. Co-op Tour flow | Not started |
 | 5. Balance and polish | Not started |
 
@@ -174,6 +174,30 @@ The scripts were tested here against a synthetic fake game folder and synthetic 
   - removes the IL2CPP stack-trace option (`ProfileChangeStacks`), which only printed its type name
 - **Phase 2 stops here for review.**
 - RECON question 4: `TourResultsScreen` is the likely post-gig screen (static only).
+
+## Phase 3 log
+
+### Step 1: co-op hooks, plugin 0.3.0 (2026-12-15)
+
+- New: `src/StageTourCoop/Patches/CoopPatches.cs`, 7 hooks (HOOKS.md C1–C7), applied when `[Coop] Enabled = true`. All 7 sit on methods the loggers already hook safely, so there are no new detour targets.
+- **Joining:** C1 skips the Tour's "single player only" kick (`CampaignMenuManager.RemoveNewPlayer`). This reuses the game's own join (PLAN Phase 3 item 1, no mod screen).
+- **Gig launch:** C2 (at `TourTimelineMenu.StartSong`) marks the gig as co-op and saves players 2–4's parts. C3 (at `GameplayManager.SpawnPlayers`) sets every player to the Tour's difficulty and restores players 2–4's parts. The game's own `SpawnPlayers` already builds one highway per joined player (BAND_MODEL §3), so no launch rewrite is needed.
+- **Fail rule:** C4/C5 skip the Tour's fail handler while at least one player is still playing, and let it run when the whole band has failed.
+- **Score:** C7 divides what `Tour.FinishSong` added to `TotalScore` by the number of players.
+- **Leaderboards (ground rule 2):** co-op only runs while the game is not logged in. If it is logged in, extra players are kicked as before and removed at gig launch. Backstop: C6 cancels the game's performance stream if one exists in a co-op gig. Analytics are covered by the same gate (the backend rejects them while offline, Phase 1 step 5).
+- **Fail-safe:** every hook falls back to the game's original code on an error. A failed gig launch removes players 2–4 and runs the gig solo (`coop_fallback_solo`).
+- New config: `[Coop] Enabled`, `BandFailRule`, `ScoreDivideByPlayers`. Version 0.3.0.
+- README: how to play co-op and the Phase 3 test checklist (including guitar + gamepad).
+
+**Open questions for the 2-player test** (static analysis can't answer these):
+1. Does skipping `OnPlayerFailed`/`OnPlayerRecovered` for a carried player break anything: fail visuals on that highway, the band save itself, star power, or the fail-out when the whole band fails?
+2. Does the Tour push its part and difficulty to every player, or only slot 0? (`coop_spawn_prepared` logs before/after per player.)
+3. Does each engine in campaign mode use its own profile part, or the Tour's single `_currentInstrument`? Does player 2 get a chart if the song lacks their part?
+4. Is the score the Tour adds for a 2-player gig the band score, or player 1's? (`coop_score_applied`: `added_by_game` vs `coop_song_end.band_score`.) If it's player 1's only, dividing it is wrong and the rule needs changing.
+5. Does anything else remove players 2–4 between gigs (e.g. `CampaignMenuManager.OnEnable`, the shop, the results screen)? A guest was once removed after Quickplay with no known cause.
+6. Which part does a Guest profile on a gamepad get by default, and can it be changed before the Tour?
+7. Are Tour consumables, inspirations and crowd desires applied per player or to player 1 only? (Actors run per engine, BAND_MODEL §4.)
+8. Does setting player 2's profile difficulty persist after the run? For Guests it shouldn't matter; for saved profiles it might.
 
 ## Decisions and notes
 

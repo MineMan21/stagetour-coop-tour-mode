@@ -20,6 +20,9 @@ public class Plugin : BasePlugin
     internal static ConfigEntry<bool> LogStateToConsole;
     internal static ConfigEntry<bool> TraceHooks;
     internal static ConfigEntry<bool> BandLoggerEnabled;
+    internal static ConfigEntry<bool> CoopEnabled;
+    internal static ConfigEntry<bool> CoopBandFailRule;
+    internal static ConfigEntry<bool> CoopScoreDivideByPlayers;
 
     private Harmony _harmony;
 
@@ -42,6 +45,12 @@ public class Plugin : BasePlugin
         BandLoggerEnabled = Config.Bind("Logging", "BandLogger", true,
             "Phase 2 research logger: join/leave, device assignment, per-player settings, band launch, fails and per-player results. Read-only. Needs TourLogger = true.");
 
+        CoopEnabled = Config.Bind("Coop", "Enabled", true,
+            "Phase 3: let 2-4 local players play Tour gigs together. Only works while the game is offline (not logged in), so co-op scores can never reach a leaderboard.");
+        CoopBandFailRule = Config.Bind("Coop", "BandFailRule", true,
+            "Quickplay fail rule in co-op gigs: a failed player can be saved by the band; the gig is lost only when every player has failed. When false, the Tour's own rule applies (one fail ends the gig).");
+        CoopScoreDivideByPlayers = Config.Bind("Coop", "ScoreDivideByPlayers", true,
+            "Divide the score a co-op gig adds to the Tour by the number of players, so co-op isn't stronger than solo.");
 
         Log.LogInfo($"{PluginInfo.NAME} {PluginInfo.VERSION} loading");
         if (!Enabled.Value)
@@ -68,6 +77,18 @@ public class Plugin : BasePlugin
         else
         {
             Log.LogInfo("Tour logger disabled in config.");
+        }
+
+        if (CoopEnabled.Value)
+        {
+            int ok = 0, failed = 0, skipped = 0;
+            ApplyHooks(CoopPatches.All, "Co-op", ref ok, ref failed, ref skipped);
+            Log.LogInfo($"Co-op: {ok} hooks applied, {failed} failed, {skipped} off in config.");
+            TourLog.Event("coop_loaded", new() { ["hooks_ok"] = ok, ["hooks_failed"] = failed, ["hooks_off"] = skipped, ["band_fail_rule"] = CoopBandFailRule.Value, ["score_divide_by_players"] = CoopScoreDivideByPlayers.Value });
+        }
+        else
+        {
+            Log.LogInfo("Co-op disabled in config ([Coop] Enabled = false); Tour stays single player.");
         }
     }
 

@@ -1,0 +1,406 @@
+using System;
+using System.Collections.Generic;
+using HarmonyLib;
+using RebirthClient.Campaign;
+using RebirthClient.Campaign.TourTimeline;
+using RebirthClient.Common;
+using RebirthClient.Gameplay;
+using RebirthClient.Gameplay.Controllers;
+using RebirthCommon.Info;
+using RebirthCommon.Song;
+using StageTourCoop.Logging;
+using CampaignTour = RebirthClient.Common.Campaign.Tour;
+using TourSongResult = RebirthClient.Common.Campaign.TourSongResult;
+using GamePlayer = RebirthClient.Common.Players.Player;
+using GameLocalPlayer = RebirthClient.Common.Players.LocalPlayer;
+using PlayerContainer = RebirthClient.Common.Players.PlayerContainer;
+
+namespace StageTourCoop.Patches;
+
+/// <summary>
+/// Phase 3: local co-op Tour gigs (approach A, BAND_MODEL.md §8).
+///
+/// Every hook here sits on a method the read-only loggers already hook without trouble,
+/// so Phase 3 adds behaviour, not new detour targets. Each hook is wrapped so that an
+/// exception runs the game's original code (solo behaviour) and is logged.
+///
+/// Rules (decided by the human, 2026-12-15):
+/// - extra players may stay in the Tour instead of being kicked;
+/// - every player plays at the Tour's difficulty; players 2-4 keep their own part (MVP);
+/// - Quickplay fail rules: the run is lost only when the whole band has failed;
+/// - the score added to the Tour is divided by the number of players;
+/// - co-op never runs while the game is logged in (leaderboard safety, ground rule 2).
+/// </summary>
+internal static class CoopPatches
+{
+    public static readonly Type[] All =
+    {
+        typeof(Coop_KeepJoinedPlayers),
+        typeof(Coop_GigLaunch),
+        typeof(Coop_PrepareSpawn),
+        typeof(Coop_PlayerFailed),
+        typeof(Coop_PlayerRecovered),
+        typeof(Coop_SongEnd),
+        typeof(Coop_TourScore),
+    };
+
+    // ------------------------------------------------------------ state
+
+    /// <summary>True from a co-op gig launch until the Tour has taken its result.</summary>
+    internal static bool GigActive;
+    private static int _gigPlayers;
+    private static readonly Dictionary<int, Instrument> SavedParts = new();
+    private static readonly HashSet<IntPtr> CarriedFails = new();
+    private static int _songEndControllers;
+
+    private static void EndGig(string why)
+    {
+        if (GigActive) TourLog.Event("coop_gig_end", new() { ["why"] = why });
+        GigActive = false;
+        _gigPlayers = 0;
+        _songEndControllers = 0;
+        SavedParts.Clear();
+        CarriedFails.Clear();
+    }
+
+    /// <summary>
+    /// Co-op is only allowed while the game is NOT logged in to its backend, so no co-op
+    /// score can reach a leaderboard. If the login state can't be read, co-op is refused.
+    /// </summary>
+    internal static bool OnlineBlocksCoop(out string reason)
+    {
+        try
+        {
+            var server = GlobalVariables.GameServer;
+            if (server == null) { reason = null; return false; }
+            if (server.IsLoggedIn) { reason = "the game is logged in (co-op needs offline play)"; return true; }
+            reason = null;
+            return false;
+        }
+        catch (Exception e)
+        {
+            reason = $"could not read the login state ({e.GetType().Name})";
+            return true;
+        }
+    }
+
+    internal static bool CoopAllowed(out string reason)
+    {
+        if (!Plugin.CoopEnabled.Value) { reason = "[Coop] Enabled = false"; return false; }
+        if (OnlineBlocksCoop(out reason)) return false;
+        reason = null;
+        return true;
+    }
+
+    private static int ActivePlayers()
+    {
+        try { return GlobalVariables.Players?.ActivePlayerCount ?? 0; }
+        catch { return 0; }
+    }
+
+    private static void Warn(string hook, Exception e) =>
+        Plugin.Logger.LogWarning($"[coop] {hook} threw {e.GetType().Name}: {e.Message}. Falling back to the game's own behaviour.");
+
+    /// <summary>Fallback to solo: remove every local player except slot 0.</summary>
+    private static void RemoveExtraPlayers(string reason)
+    {
+        var c = GlobalVariables.Players;
+        if (c == null) return;
+        var removed = new List<object>();
+        for (int i = 1; i < PlayerContainer.PLAYER_SLOTS; i++)
+        {
+            try
+            {
+                if (!c.TryGetPlayer(i, out GamePlayer p) || p == null) continue;
+                var local = p.TryCast<GameLocalPlayer>();
+                if (local == null) continue;
+                removed.Add(StateDump.Player(p, i));
+                c.RemoveLocalPlayer(local);
+            }
+            catch (Exception e) { Warn("RemoveExtraPlayers", e); }
+        }
+        TourLog.Event("coop_fallback_solo", new() { ["reason"] = reason, ["removed"] = removed });
+    }
+
+    // ------------------------------------------------------------ 1. joining
+
+    /// <summary>
+    /// The Tour menus kick every player after the first ("single player only").
+    /// For co-op, skip the kick so players 2-4 stay joined.
+    /// </summary>
+    [HarmonyPatch(typeof(CampaignMenuManager), nameof(CampaignMenuManager.RemoveNewPlayer))]
+    internal static class Coop_KeepJoinedPlayers
+    {
+        private static bool Prefix(GamePlayer player, int slot)
+        {
+            try
+            {
+                if (!CoopAllowed(out var reason))
+                {
+                    TourLog.Event("coop_join_refused", new() { ["slot"] = slot, ["reason"] = reason });
+                    return true;
+                }
+                TourLog.Event("coop_player_kept", new()
+                {
+                    ["slot"] = slot,
+                    ["player"] = StateDump.Player(player, slot),
+                });
+                return false;
+            }
+            catch (Exception e) { Warn("RemoveNewPlayer", e); return true; }
+        }
+    }
+
+    // ------------------------------------------------------------ 2. gig launch
+
+    /// <summary>
+    /// Decide whether this gig is co-op. Snapshot players 2-4's parts, because the Tour pushes
+    /// its own selection onto players between StartSong and SpawnPlayers (BAND_MODEL §5).
+    /// </summary>
+    [HarmonyPatch(typeof(TourTimelineMenu), nameof(TourTimelineMenu.StartSong))]
+    internal static class Coop_GigLaunch
+    {
+        private static void Prefix()
+        {
+            try
+            {
+                EndGig("new gig launch");
+                int players = ActivePlayers();
+                if (players <= 1) return;
+
+                if (!CoopAllowed(out var reason))
+                {
+                    RemoveExtraPlayers(reason);
+                    return;
+                }
+
+                var c = GlobalVariables.Players;
+                for (int i = 1; i < PlayerContainer.PLAYER_SLOTS; i++)
+                {
+                    if (c.TryGetPlayer(i, out GamePlayer p) && p?.Profile != null)
+                        SavedParts[i] = p.Profile.Instrument;
+                }
+                GigActive = true;
+                _gigPlayers = players;
+                TourLog.Event("coop_gig_start", new()
+                {
+                    ["players"] = StateDump.Players(),
+                    ["saved_parts"] = SavedPartsInfo(),
+                    ["tour_difficulty"] = StateDump.S(() => GlobalVariables.Tour?.Difficulty),
+                    ["tour_part"] = StateDump.S(() => GlobalVariables.Tour?._currentInstrument),
+                });
+            }
+            catch (Exception e)
+            {
+                Warn("TourTimelineMenu.StartSong", e);
+                EndGig("error at launch");
+                try { RemoveExtraPlayers("error at launch"); } catch { /* already logged */ }
+            }
+        }
+    }
+
+    private static object SavedPartsInfo()
+    {
+        var d = new Dictionary<string, object>();
+        foreach (var kv in SavedParts) d[kv.Key.ToString()] = kv.Value.ToString();
+        return d;
+    }
+
+    /// <summary>
+    /// Right before highways spawn: every player gets the Tour's difficulty, and players 2-4 get
+    /// their own part back if the Tour overwrote it.
+    /// </summary>
+    [HarmonyPatch(typeof(GameplayManager), nameof(GameplayManager.SpawnPlayers))]
+    internal static class Coop_PrepareSpawn
+    {
+        private static void Prefix(GameplayManager __instance)
+        {
+            try
+            {
+                if (!GigActive) return;
+                if (!__instance.IsCampaignMode) { EndGig("gameplay is not a Tour gig"); return; }
+
+                var tour = GlobalVariables.Tour;
+                var c = GlobalVariables.Players;
+                if (tour == null || c == null) { EndGig("no Tour or players at spawn"); return; }
+
+                var difficulty = tour.Difficulty;
+                var changes = new List<object>();
+                for (int i = 0; i < PlayerContainer.PLAYER_SLOTS; i++)
+                {
+                    if (!c.TryGetPlayer(i, out GamePlayer p) || p?.Profile == null) continue;
+                    var profile = p.Profile;
+                    var change = new Dictionary<string, object>
+                    {
+                        ["slot"] = i,
+                        ["before_instrument"] = profile.Instrument.ToString(),
+                        ["before_difficulty"] = profile.Difficulty.ToString(),
+                    };
+                    if (profile.Difficulty != difficulty) profile.Difficulty = difficulty;
+                    if (i > 0 && SavedParts.TryGetValue(i, out var part) && profile.Instrument != part)
+                        profile.Instrument = part;
+                    change["instrument"] = profile.Instrument.ToString();
+                    change["difficulty"] = profile.Difficulty.ToString();
+                    changes.Add(change);
+                }
+                TourLog.Event("coop_spawn_prepared", new()
+                {
+                    ["tour_difficulty"] = difficulty.ToString(),
+                    ["players"] = changes,
+                    ["logged_in_check"] = OnlineBlocksCoop(out var r) ? r : "offline",
+                });
+            }
+            catch (Exception e) { Warn("GameplayManager.SpawnPlayers", e); }
+        }
+    }
+
+    // ------------------------------------------------------------ 3. fail rule
+
+    private static int ControllerCount(GameplayManager gm)
+    {
+        try { return gm._controllers?.Count ?? 0; }
+        catch { return 0; }
+    }
+
+    /// <summary>
+    /// Quickplay fail rule in co-op Tour gigs. In a Tour gig, the game starts the Tour fail-out
+    /// as soon as one player fails (BAND_MODEL §6). In co-op, a failed player is "carried":
+    /// the game's fail handler is skipped while at least one other player is still playing, so
+    /// the band can save them. When the last player fails, the game's handler runs and the
+    /// Tour fails out as usual.
+    /// </summary>
+    [HarmonyPatch(typeof(GameplayManager), nameof(GameplayManager.OnPlayerFailed))]
+    internal static class Coop_PlayerFailed
+    {
+        private static bool Prefix(GameplayManager __instance, PlayerController controller)
+        {
+            try
+            {
+                if (!GigActive || !Plugin.CoopBandFailRule.Value || controller == null) return true;
+                int total = ControllerCount(__instance);
+                if (total <= 1) return true;
+
+                CarriedFails.Add(controller.Pointer);
+                bool wholeBand = CarriedFails.Count >= total;
+                TourLog.Event(wholeBand ? "coop_band_failed" : "coop_player_carried", new()
+                {
+                    ["player"] = StateDump.S(() => controller.Player?.Profile?.Name),
+                    ["failed"] = CarriedFails.Count,
+                    ["controllers"] = total,
+                });
+                if (wholeBand)
+                {
+                    // Let the game handle this one normally: it starts the Tour fail-out.
+                    CarriedFails.Remove(controller.Pointer);
+                    return true;
+                }
+                return false;
+            }
+            catch (Exception e) { Warn("GameplayManager.OnPlayerFailed", e); return true; }
+        }
+    }
+
+    /// <summary>Skip the game's recover handler for a player whose fail handler was skipped, to keep its counters consistent.</summary>
+    [HarmonyPatch(typeof(GameplayManager), nameof(GameplayManager.OnPlayerRecovered))]
+    internal static class Coop_PlayerRecovered
+    {
+        private static bool Prefix(PlayerController controller)
+        {
+            try
+            {
+                if (!GigActive || controller == null) return true;
+                if (!CarriedFails.Remove(controller.Pointer)) return true;
+                TourLog.Event("coop_player_saved", new()
+                {
+                    ["player"] = StateDump.S(() => controller.Player?.Profile?.Name),
+                    ["still_failed"] = CarriedFails.Count,
+                });
+                return false;
+            }
+            catch (Exception e) { Warn("GameplayManager.OnPlayerRecovered", e); return true; }
+        }
+    }
+
+    // ------------------------------------------------------------ 4. results and score
+
+    /// <summary>
+    /// Song end: remember how many players actually played (for the score division), and
+    /// check that no score-upload stream is running in a co-op gig.
+    /// </summary>
+    [HarmonyPatch(typeof(GameplayManager), nameof(GameplayManager.FinishSong))]
+    internal static class Coop_SongEnd
+    {
+        private static void Prefix(GameplayManager __instance)
+        {
+            try
+            {
+                if (!GigActive) return;
+                _songEndControllers = ControllerCount(__instance);
+                bool stream = StateDump.S(() => __instance._performanceServerJson != null) is true;
+                bool loggedIn = OnlineBlocksCoop(out var why);
+                TourLog.Event("coop_song_end", new()
+                {
+                    ["controllers"] = _songEndControllers,
+                    ["band_score"] = StateDump.S(() => __instance.BandScore),
+                    ["upload_stream_active"] = stream,
+                    ["login_check"] = loggedIn ? why : "offline",
+                });
+                if (stream || loggedIn)
+                {
+                    // Should be impossible: co-op is refused while logged in. If the game logged in
+                    // mid-gig anyway, cancel its own score stream so nothing is submitted.
+                    Plugin.Logger.LogError("[coop] A score-upload stream or login was found in a co-op gig. Cancelling the game's performance stream.");
+                    if (stream) __instance.CancelPerformanceServer("local co-op mod: co-op scores are never submitted");
+                }
+            }
+            catch (Exception e) { Warn("GameplayManager.FinishSong", e); }
+        }
+    }
+
+    /// <summary>
+    /// Score into the Tour: whatever the Tour adds to TotalScore for a co-op gig is divided by
+    /// the number of players (the human's rule: band score ÷ players).
+    /// </summary>
+    [HarmonyPatch(typeof(CampaignTour), nameof(CampaignTour.FinishSong))]
+    internal static class Coop_TourScore
+    {
+        private static void Prefix(CampaignTour __instance, out ulong __state)
+        {
+            __state = 0;
+            try { if (GigActive) __state = __instance.Stats.TotalScore; }
+            catch (Exception e) { Warn("Tour.FinishSong prefix", e); }
+        }
+
+        private static void Postfix(CampaignTour __instance, SongEntry entry, TourSongResult songResults, ulong __state)
+        {
+            try
+            {
+                if (!GigActive) return;
+                int players = _songEndControllers > 0 ? _songEndControllers : _gigPlayers;
+                var stats = __instance.Stats;
+                ulong after = stats.TotalScore;
+                ulong added = after >= __state ? after - __state : 0;
+                ulong scaled = added;
+                if (Plugin.CoopScoreDivideByPlayers.Value && players > 1)
+                {
+                    scaled = added / (ulong)players;
+                    stats.TotalScore = __state + scaled;
+                }
+                TourLog.Event("coop_score_applied", new()
+                {
+                    ["song"] = StateDump.Song(entry),
+                    ["players"] = players,
+                    ["total_before"] = __state,
+                    ["added_by_game"] = added,
+                    ["added_after_scaling"] = scaled,
+                    ["total_now"] = StateDump.S(() => stats.TotalScore),
+                    ["result_player_stats_score"] = StateDump.S(() => songResults?.PlayerStats?._Score_k__BackingField),
+                    ["result_failed"] = StateDump.S(() => songResults?.PlayerStats?._Failed_k__BackingField),
+                    ["game_state"] = StateDump.S(() => __instance.GameState),
+                });
+            }
+            catch (Exception e) { Warn("Tour.FinishSong postfix", e); }
+            finally { EndGig("Tour took the gig result"); }
+        }
+    }
+}

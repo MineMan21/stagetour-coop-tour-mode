@@ -2,7 +2,7 @@
 
 Adds 2 to 4 player **local** co-op (one PC, one controller or instrument per player) to Stage Tour's Tour Mode by reusing the game's existing local band system. No online play. Co-op runs never submit to leaderboards.
 
-**Status:** Phase 1. The plugin is a read-only **Tour logger** for research; it doesn't add co-op yet. See [PROGRESS.md](PROGRESS.md) and [PLAN.md](PLAN.md).
+**Status:** Phase 3 (MVP co-op gigs, plugin 0.3.0), waiting for the first real 2-player test. The research loggers from Phases 1–2 are still included. See [PROGRESS.md](PROGRESS.md) and [PLAN.md](PLAN.md).
 
 ## Requirements
 
@@ -78,17 +78,53 @@ After the first run, edit `BepInEx/config/stagetour.coop.tourmode.cfg`:
 | Logging | LogStateToBepInExLog | true | Write full state dumps to `LogOutput.log` (otherwise only event names) |
 | Logging | TraceHooks | true | Write a `{"trace": ...}` line to the JSON log when a hook is entered, before it reads game state (locates native crashes) |
 | Logging | BandLogger | true | Phase 2 research logger (read-only): join/leave, devices, per-player settings, band launch, fails, per-player results. Needs TourLogger |
+| Coop | Enabled | true | Local co-op in Tour gigs (Phase 3). Only works while the game is offline (not logged in) |
+| Coop | BandFailRule | true | Quickplay fail rule: the band can save a failed player; the gig is lost only when every player has failed. False = the Tour's rule (one fail ends the gig) |
+| Coop | ScoreDivideByPlayers | true | Divide the score a co-op gig adds to the Tour by the number of players |
 | Hooks | `<PatchClassName>` | true | One switch per hook (e.g. `Tour_NextGameState`). Turn one off to rule it out after a crash; see HOOKS.md |
 
-### Phase 2 test sessions (plugin 0.2.0)
+## Playing Tour co-op (plugin 0.3.0, MVP)
 
-Keep the game offline. Each session writes a new `BepInEx/StageTourCoop/logs/tour-*.jsonl`.
+1. **Keep the game offline** (not logged in; "Authorization failed" is fine). Co-op switches itself off while the game is logged in, so co-op scores can never reach a leaderboard.
+2. Start or continue a Tour with player 1 as usual.
+3. On the Tour timeline, press a button on each extra guitar or gamepad. The "single player only" kick no longer happens; the player stays joined (up to 4 players).
+4. Pick the gig, the part and the act as usual. The part you pick in the Tour's song picker is **player 1's**. Players 2–4 play the part set in their own profile (MVP; the per-player picker comes in Phase 4).
+5. Everyone plays at the **Tour's difficulty**.
+6. Quickplay fail rules: a failed player can be saved by the band. The gig is lost only when every player has failed.
+7. The score the gig adds to the Tour is divided by the number of players.
 
-1. **Quickplay band, 2 players.** Join both guitars and give them **different** instruments and difficulties. Play one song to the end. Partway through, stop playing on one guitar until that player fails, then play again so the band can save them.
-2. **Solo Tour gig.** Continue or start a Tour, pick a song and instrument, and play the gig to the end.
-3. **Join attempt in Tour.** On the Tour timeline, press a button on the second guitar once and dismiss the "single player only" message.
+If anything goes wrong at gig launch, the mod removes players 2–4 and the gig runs solo. The log line `coop_fallback_solo` says why. To turn co-op off, set `[Coop] Enabled = false`.
 
-Send the newest `tour-*.jsonl`, `BepInEx/LogOutput.log`, the game's `Player.log` and the console log. If the game crashes, the last `{"trace": ...}` line in the JSON log names the hook. Turn that hook off under `[Hooks]` and retry.
+### Phase 3 test checklist (plugin 0.3.0)
+
+Build and deploy 0.3.0 first (see above). Keep the game offline. Tick each line and note anything odd (what you saw, which player, roughly when).
+
+**Joining**
+- [ ] Join a second guitar on the Tour timeline. No "single player only" dialog; the player stays joined.
+- [ ] The same with a gamepad as player 2 (**mixed devices: guitar + gamepad**).
+- [ ] Optional: a third player, then 4 if you have the devices.
+
+**Gig launch**
+- [ ] Start a gig with 2 players. Both highways appear.
+- [ ] Player 1 has the part picked in the Tour; player 2 has their profile's part.
+- [ ] Both players are on the Tour's difficulty.
+- [ ] Both players' notes are scored (watch both scores go up).
+
+**Fail rules**
+- [ ] Player 2 stops playing until they fail, then plays again. The gig keeps going and player 2 is saved.
+- [ ] Player 1 fails and is saved the same way (wait until player 2 is saved first: two failed players at once is a whole-band fail).
+- [ ] On a later gig, **both** players stop playing. The gig fails and the Tour ends as usual (only do this when you're ready to lose the run).
+
+**Score and results**
+- [ ] Finish a gig with 2 players. Note the band score at the end of the song and the Tour score before and after the results screen.
+- [ ] The results screen and the Tour timeline after the gig look normal; you can pick the next gig.
+- [ ] Play 2–3 gigs in a row as a band, including the shop between gigs.
+
+**Safety**
+- [ ] `LogOutput.log` has no `[coop] ... threw` warnings and no `score-upload stream` error.
+- [ ] A solo Tour gig (only one player joined) still works as before.
+
+Send the newest `BepInEx/StageTourCoop/logs/tour-*.jsonl`, `BepInEx/LogOutput.log`, the game's `Player.log` and `~/stagetour-console.log`. If the game crashes, the last `{"trace": ...}` line in the JSON log names the hook; turn that hook off under `[Hooks]` and retry.
 
 ## Troubleshooting: guitars show up as gamepads (Linux, Proton)
 

@@ -59,7 +59,7 @@ Same rules as Phase 1: read-only, applied one by one, each with its own `[Hooks]
 
 ### Considered and not hooked
 
-- `GameplayManager.StartPerformanceServer(List<TrackingPlayerMetadata>)` returns a `UniTask` struct. Il2CppInterop detours on methods that return structs are a crash risk, and #10 already reports whether the upload stream ran. It will be revisited in Phase 3 for blocking uploads.
+- `GameplayManager.StartPerformanceServer(List<TrackingPlayerMetadata>)` returns a `UniTask` struct. Il2CppInterop detours on methods that return structs are a crash risk, and #10 already reports whether the upload stream ran. Phase 3 blocks uploads with the online gate and C6 instead (see below).
 - `CampaignState.StartNewTourInCurrentSave`, `FinishActiveTour` and other `async UniTask` methods: a postfix would run at the first `await`, not at completion. The synchronous `Tour` methods above cover the same moments.
 - `LoadingRoutineHelpers.EnqueueGameplayScene(List<ILoadingRoutine>, GameplayParameters)` takes a non-blittable struct by value. The same data is read from `GameplayManager` in #9 instead.
 - `Tour.Initialize(ref TourParameters)` **was hook #1 in 0.1.0 and was removed in 0.1.1.** `TourParameters` is a non-blittable struct (it holds object references) passed by ref. That's the same risk class as the item above, and it was missed. On the native Linux build the game crashed natively at `CampaignState.NewTourRoutine`, the routine that calls `Tour.Initialize`. The JSON log contained nothing after `plugin_loaded`, so the postfix never ran. That's strong evidence the hook was the cause, but it isn't confirmed. `run_start` is now detected lazily (see above).
@@ -71,3 +71,29 @@ Same rules as Phase 1: read-only, applied one by one, each with its own `[Hooks]
 - `OverviewMenu.StartNewTour()` would have been a simple replacement, but its interop scan reports `CallerCount(18656)`. Its native body is shared with thousands of other methods (identical code folding), so a detour there would fire for all of them.
 
 **Rule:** only hook methods whose parameters and return value are object references, primitives or enums. No struct parameters (by value or by ref), no struct returns, and check `CallerCount` for shared bodies before hooking.
+
+## Phase 3: co-op gigs (behaviour-changing, plugin 0.3.0)
+
+These hooks **change game behaviour**. They're applied when `[Coop] Enabled = true`, whether or not the loggers are on, and each one still has its own `[Hooks] <PatchClassName>` switch. Code: `src/StageTourCoop/Patches/CoopPatches.cs`.
+
+**No new detour targets.** Every method below is already hooked by the read-only loggers (rows 4, 6, 8, 9, 10, 22, 23), and those hooks have run without trouble in real sessions. All of them follow the signature rule above.
+
+**Fail-safe.** Each hook catches its own exceptions. On an error it runs the game's original code (solo behaviour) and logs a `[coop] ... Falling back to the game's own behaviour` warning. If the gig launch hook fails, the extra players are removed and the gig runs solo.
+
+**Online gate.** Co-op only runs while the game is **not logged in** (`GlobalVariables.GameServer.IsLoggedIn == false`). If the login state can't be read, co-op is refused. While logged in, extra players are kicked as usual, and any that are still joined at gig launch are removed (`coop_fallback_solo`).
+
+| # | Patch class | Method (interop signature) | Patch | Event(s) | What it does |
+|---|---|---|---|---|---|
+| C1 | `Coop_KeepJoinedPlayers` | `CampaignMenuManager.RemoveNewPlayer(Player player, int slot)` (row 8) | Prefix, **skips the original** when co-op is allowed | `coop_player_kept`, `coop_join_refused` | Players 2–4 stay joined in the Tour instead of being kicked ("single player only") |
+| C2 | `Coop_GigLaunch` | `TourTimelineMenu.StartSong()` (row 6) | Prefix | `coop_gig_start`, `coop_fallback_solo` | With more than one player, decides whether the gig is co-op. If not allowed, it removes players 2–4 (`PlayerContainer.RemoveLocalPlayer`). If allowed, it saves players 2–4's parts, because the Tour writes its own selection into profiles before spawn (BAND_MODEL §5) |
+| C3 | `Coop_PrepareSpawn` | `GameplayManager.SpawnPlayers()` (row 9) | Prefix | `coop_spawn_prepared` | Sets every player's `Profile.Difficulty` to `Tour.Difficulty` and restores players 2–4's saved part. Uses the game's own property setters |
+| C4 | `Coop_PlayerFailed` | `GameplayManager.OnPlayerFailed(PlayerController controller)` (row 22) | Prefix, **skips the original** while some player is still alive | `coop_player_carried`, `coop_band_failed` | Quickplay fail rule. The Tour handler would start the fail-out on the first fail; instead, a failed player is "carried" until the band saves them. When the last player fails, the original runs and the Tour fails out as usual. Off with `[Coop] BandFailRule = false` |
+| C5 | `Coop_PlayerRecovered` | `GameplayManager.OnPlayerRecovered(PlayerController controller)` (row 23) | Prefix, **skips the original** for carried players | `coop_player_saved` | Keeps the game's fail counters consistent: a recover is skipped exactly when its fail was skipped |
+| C6 | `Coop_SongEnd` | `GameplayManager.FinishSong()` (row 10) | Prefix | `coop_song_end` | Records how many players played. **Leaderboard backstop:** if a score-upload stream exists (`_performanceServerJson != null`) or the game is logged in during a co-op gig, it logs an error and calls the game's own `CancelPerformanceServer(string)` |
+| C7 | `Coop_TourScore` | `Tour.FinishSong(SongEntry entry, TourSongResult songResults)` (row 4) | Prefix + Postfix | `coop_score_applied`, `coop_gig_end` | Divides whatever the game added to `Tour.Stats.TotalScore` by the number of players (`[Coop] ScoreDivideByPlayers`). Ends the co-op gig state |
+
+**Called, not hooked:** `PlayerContainer.RemoveLocalPlayer(LocalPlayer)`, `GameplayManager.CancelPerformanceServer(string)`, the `Profile.Instrument` and `Profile.Difficulty` setters, and the `TourStats.TotalScore` setter.
+
+**Phase 2 research hooks:** rows 11–25 stay as optional logging (`[Logging] BandLogger`). Co-op doesn't depend on them. Phase 5 can drop them from the default install.
+
+**Still not hooked for upload blocking:** `StartPerformanceServer` / `EndPerformanceServer` and `RebirthApiManager.SubmitGameplayAnalytics` return `UniTask`, and `GameplayAnalyticsReporter.TrySubmit` takes a struct. The online gate covers them instead: co-op never runs while logged in, and while offline the backend rejects every submission (seen in Phase 1 step 5).
