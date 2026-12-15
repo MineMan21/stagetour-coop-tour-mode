@@ -47,6 +47,7 @@ internal static class CoopPatches
         typeof(Coop_TourScore),
         typeof(CoopExtras.Coop_TourEntry),
         typeof(CoopExtras.Coop_ChallengesTopLeft),
+        typeof(CoopExtras.Coop_Achievements),
     };
 
     // ------------------------------------------------------------ state
@@ -68,6 +69,8 @@ internal static class CoopPatches
         _songEndControllers = 0;
         SavedParts.Clear();
         OutPlayers.Clear();
+        CoopExtras.ResetOutMeters();
+        CoopExtras.ForgetMerge();
     }
 
     /// <summary>
@@ -350,6 +353,7 @@ internal static class CoopPatches
                 var c = GlobalVariables.Players;
                 if (tour == null || c == null) { EndGig("no Tour or players at spawn"); return; }
                 OutPlayers.Clear(); // a new song (or a restart): everyone is back in
+                CoopExtras.ResetOutMeters();
 
                 var difficulty = tour.Difficulty;
                 var changes = new List<object>();
@@ -479,6 +483,8 @@ internal static class CoopPatches
                     ["controllers"] = _songEndControllers,
                     ["band_score"] = StateDump.S(() => __instance.BandScore),
                     ["upload_stream_active"] = stream,
+                    ["players_out"] = OutPlayers.Count,
+                    ["meter_clamp_frames"] = CoopExtras.ClampCount,
                     ["login_check"] = loggedIn ? why : "offline",
                 });
                 if (stream || loggedIn)
@@ -543,6 +549,17 @@ internal static class CoopPatches
             }
             catch (Exception e) { Warn("Tour.FinishSong postfix", e); }
             finally { EndGig("Tour took the gig result"); }
+        }
+
+        /// <summary>If <c>Tour.FinishSong</c> throws, the postfix never runs: end the co-op gig state anyway, and log it. The exception is passed on unchanged.</summary>
+        private static Exception Finalizer(Exception __exception)
+        {
+            if (__exception != null && GigActive)
+            {
+                TourLog.Event("coop_tour_finish_error", new() { ["error"] = $"{__exception.GetType().Name}: {__exception.Message}" });
+                EndGig("Tour.FinishSong threw");
+            }
+            return __exception;
         }
     }
 }

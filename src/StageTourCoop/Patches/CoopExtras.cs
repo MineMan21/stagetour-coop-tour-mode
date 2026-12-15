@@ -7,21 +7,23 @@ using Il2CppInterop.Runtime.InteropTypes;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using RebirthClient.Gameplay;
 using RebirthClient.Gameplay.Controllers;
+using RebirthClient.Common.Achievements;
 using RebirthClient.Gameplay.HUD.Campaign;
 using RebirthCommon.Engine;
 using RebirthCommon.Engine.Common;
 using RebirthCommon.Engine.Stats;
+using RebirthCommon.Info;
+using RebirthCommon.Song;
 using StageTourCoop.Logging;
 using UnityEngine;
 using MainMenuScreen = RebirthClient.Menu.MainMenu.MainMenu;
 using TourSongResult = RebirthClient.Common.Campaign.TourSongResult;
-using Il2CppGeneric = Il2CppSystem.Collections.Generic;
 
 namespace StageTourCoop.Patches;
 
 /// <summary>
 /// Phase 3 step 4 (0.3.2): fixes from the first real co-op gig. Helpers are called from CoopPatches;
-/// the two hook classes here are listed in <see cref="CoopPatches.All"/>.
+/// the hook classes here are listed in <see cref="CoopPatches.All"/>.
 ///
 /// Reflection rule (0.2.0 crash): only touch interop <b>field</b> wrappers (a property that has a
 /// matching static <c>NativeFieldInfoPtr_&lt;name&gt;</c>). Those read or write memory at a field
@@ -43,15 +45,18 @@ internal static class CoopExtras
         }
     }
 
-    private static bool IsPlayerStatsCollection(Type t) =>
-        t.IsGenericType && t.GetGenericArguments().Contains(typeof(PlayerResultStats));
+    // ------------------------------------------------------------ 1. fail rule: keep a failed player's meter at zero
 
-    // ------------------------------------------------------------ 1. fail rule: lock a failed player's meter
+    /// <summary>Health bars of players who are out this song. The ticker holds them at zero.</summary>
+    private static readonly List<HealthBar> OutBars = new();
+    private static int _clampCount;
 
     /// <summary>
-    /// Best effort: stop a failed player's energy meter from refilling by setting the health their
-    /// note hits give to 0. Finds the player's <c>HealthBar</c> through the engine config
-    /// (<c>IEngineControl.GetConfig()</c>, a field of type HealthBar/BaseMeter). Logs what it did.
+    /// Mark a player's meter as locked at zero for the rest of the song. Finds the player's
+    /// <c>HealthBar</c> through the engine config (<c>IEngineControl.GetConfig()</c>, a field of type
+    /// HealthBar/BaseMeter) and hands it to <see cref="ClampOutMeters"/>, which zeroes the meter's
+    /// ticks every frame. 0.3.2 only set <c>HealthOnNoteHit</c>/<c>HealthOnNoteHitSp</c> to 0, and the
+    /// meter still refilled (the game's note-hit gain doesn't come from those fields alone).
     /// </summary>
     public static Dictionary<string, object> LockMeter(PlayerController controller)
     {
@@ -73,15 +78,52 @@ internal static class CoopExtras
                 info["config_fields"] = FieldWrappers(config.GetType()).Select(p => $"{p.Name}:{p.PropertyType.Name}").ToList();
                 return info;
             }
-            info["health_on_hit_before"] = bar.HealthOnNoteHit;
-            info["health_on_hit_sp_before"] = bar.HealthOnNoteHitSp;
-            bar.HealthOnNoteHit = 0;
-            bar.HealthOnNoteHitSp = 0;
-            info["meter_lock"] = "note hits give no health";
+            info["ticks_at_fail"] = bar._TickAmount_k__BackingField;
+            info["bonus_units_at_fail"] = bar._bonusUnits;
+            if (!OutBars.Any(b => b.Pointer == bar.Pointer)) OutBars.Add(bar);
+            info["meter_lock"] = "meter held at zero every frame";
         }
         catch (Exception e) { info["meter_lock"] = $"failed: {e.GetType().Name}: {e.Message}"; }
         return info;
     }
+
+    /// <summary>Called every frame by <see cref="CoopTicker"/>: zero the meters of players who are out.</summary>
+    public static void ClampOutMeters()
+    {
+        if (OutBars.Count == 0) return;
+        if (!CoopPatches.GigActive) { OutBars.Clear(); return; }
+        for (int i = OutBars.Count - 1; i >= 0; i--)
+        {
+            try
+            {
+                var bar = OutBars[i];
+                // Interop field wrappers: plain memory writes at the field offsets, no native calls.
+                if (bar._TickAmount_k__BackingField != 0 || bar._bonusUnits != 0)
+                {
+                    bar._TickAmount_k__BackingField = 0;
+                    bar._bonusUnits = 0;
+                    _clampCount++;
+                }
+            }
+            catch (Exception e)
+            {
+                OutBars.RemoveAt(i);
+                Plugin.Logger.LogWarning($"[coop] meter clamp threw {e.GetType().Name}: {e.Message}; dropped that meter.");
+            }
+        }
+    }
+
+    /// <summary>Forget the locked meters (new song or end of gig). Returns how many frames had to zero a meter.</summary>
+    public static int ResetOutMeters()
+    {
+        OutBars.Clear();
+        int n = _clampCount;
+        _clampCount = 0;
+        return n;
+    }
+
+    /// <summary>How many frames have zeroed a meter so far this song.</summary>
+    public static int ClampCount => _clampCount;
 
     // ------------------------------------------------------------ 2. Tour result validity
 
@@ -95,6 +137,7 @@ internal static class CoopExtras
     public static void MakeResultSinglePlayer(TourSongResult result)
     {
         var info = new Dictionary<string, object>();
+        _merge = null;
         try
         {
             bool before = result.IsValid();
@@ -106,28 +149,28 @@ internal static class CoopExtras
             if (before) return;
 
             var changed = new List<string>();
-            foreach (var p in wrappers.Where(p => IsPlayerStatsCollection(p.PropertyType)))
+            foreach (var p in wrappers.Where(p => p.PropertyType == typeof(Il2CppReferenceArray<PlayerResultStats>)))
             {
-                var value = p.GetValue(stats);
-                if (value is Il2CppReferenceArray<PlayerResultStats> arr && arr.Length > 1)
+                if (p.GetValue(stats) is not Il2CppReferenceArray<PlayerResultStats> arr || arr.Length <= 1) continue;
+                var players = Enumerable.Range(0, arr.Length).Select(i => arr[i]).ToList();
+                var first = players.FirstOrDefault(x => x != null);
+                if (first == null) continue;
+                var m = new Merge
                 {
-                    var merged = Merge(Enumerable.Range(0, arr.Length).Select(i => arr[i]).ToList());
-                    var one = new Il2CppReferenceArray<PlayerResultStats>(1);
-                    one[0] = merged;
-                    p.SetValue(stats, one);
-                    changed.Add($"{p.Name}: {arr.Length} -> 1");
-                }
-                else if (value is Il2CppGeneric.List<PlayerResultStats> list && list.Count > 1)
+                    Stats = stats.Pointer, Property = p, Original = arr,
+                    First = first, OriginalScore = first._Score_k__BackingField, OriginalFailed = first._Failed_k__BackingField,
+                };
+                foreach (var x in players.Where(x => x != null))
                 {
-                    var all = new List<PlayerResultStats>();
-                    for (int i = 0; i < list.Count; i++) all.Add(list[i]);
-                    var merged = Merge(all);
-                    var one = new Il2CppGeneric.List<PlayerResultStats>();
-                    one.Add(merged);
-                    p.SetValue(stats, one);
-                    changed.Add($"{p.Name}: {all.Count} -> 1");
+                    m.TotalScore += x._Score_k__BackingField;
+                    m.AllFailed &= x._Failed_k__BackingField;
                 }
-                else info[p.Name] = value == null ? "null" : "not changed";
+                m.Merged = new Il2CppReferenceArray<PlayerResultStats>(1);
+                m.Merged[0] = first;
+                m.ApplyMerged(stats);
+                _merge = m;
+                changed.Add($"{p.Name}: {arr.Length} -> 1");
+                break;
             }
             info["changed"] = changed;
             info["valid_after"] = result.IsValid();
@@ -136,20 +179,89 @@ internal static class CoopExtras
         finally { TourLog.Event("coop_result_check", info); }
     }
 
-    private static PlayerResultStats Merge(List<PlayerResultStats> players)
+    /// <summary>The last merge, so the band's per-player stats can be put back for code that needs them (achievements).</summary>
+    private static Merge _merge;
+
+    private sealed class Merge
     {
-        var first = players.FirstOrDefault(p => p != null);
-        if (first == null) return null;
-        ulong total = 0;
-        bool allFailed = true;
-        foreach (var p in players.Where(p => p != null))
+        public IntPtr Stats;
+        public PropertyInfo Property;
+        public Il2CppReferenceArray<PlayerResultStats> Original, Merged;
+        public PlayerResultStats First;
+        public ulong OriginalScore, TotalScore;
+        public bool OriginalFailed, AllFailed = true;
+
+        public void ApplyMerged(Il2CppObjectBase stats)
         {
-            total += p._Score_k__BackingField;
-            allFailed &= p._Failed_k__BackingField;
+            First._Score_k__BackingField = TotalScore;
+            First._Failed_k__BackingField = AllFailed;
+            Property.SetValue(stats, Merged);
         }
-        first._Score_k__BackingField = total;
-        first._Failed_k__BackingField = allFailed;
-        return first;
+
+        public void ApplyOriginal(Il2CppObjectBase stats)
+        {
+            First._Score_k__BackingField = OriginalScore;
+            First._Failed_k__BackingField = OriginalFailed;
+            Property.SetValue(stats, Original);
+        }
+    }
+
+    public static void ForgetMerge() => _merge = null;
+
+    /// <summary>
+    /// 0.3.2 test: with the merged (one-player) result, <c>AchievementManager.ApplyResultStats</c>, which
+    /// <c>Tour.FinishSong</c> calls after the result check and the rewards, threw
+    /// <c>IndexOutOfRangeException</c>. That aborted the rest of <c>FinishSong</c>: the rewards were
+    /// given, but the Tour never moved on to the next gig. While achievements run, the band's real
+    /// per-player stats are put back; the merged result is restored afterwards. If achievements still
+    /// throw in a co-op gig, the error is logged and swallowed, so <c>FinishSong</c> can finish.
+    /// <c>[Coop] Achievements = false</c> skips achievements in co-op gigs instead.
+    /// </summary>
+    [HarmonyPatch(typeof(AchievementManager), nameof(AchievementManager.ApplyResultStats))]
+    internal static class Coop_Achievements
+    {
+        private static bool Prefix(ResultStats stats, out bool __state)
+        {
+            __state = false;
+            try
+            {
+                if (!CoopPatches.GigActive) return true;
+                if (!Plugin.CoopAchievements.Value)
+                {
+                    TourLog.Event("coop_achievements", new() { ["ran"] = false, ["why"] = "[Coop] Achievements = false" });
+                    return false;
+                }
+                if (stats != null && _merge != null && _merge.Stats == stats.Pointer)
+                {
+                    _merge.ApplyOriginal(stats);
+                    __state = true;
+                }
+            }
+            catch (Exception e) { Plugin.Logger.LogWarning($"[coop] achievements prefix threw {e.GetType().Name}: {e.Message}"); }
+            return true;
+        }
+
+        private static Exception Finalizer(Exception __exception, ResultStats stats, bool __state)
+        {
+            try
+            {
+                if (__state && stats != null && _merge != null) _merge.ApplyMerged(stats);
+                if (!CoopPatches.GigActive) return __exception;
+                TourLog.Event("coop_achievements", new()
+                {
+                    ["ran"] = true,
+                    ["band_stats_restored"] = __state,
+                    ["error"] = __exception == null ? null : $"{__exception.GetType().Name}: {__exception.Message}",
+                    ["error_swallowed"] = __exception != null,
+                });
+                return null; // co-op gig: never let achievements stop the Tour from finishing the song
+            }
+            catch (Exception e)
+            {
+                Plugin.Logger.LogWarning($"[coop] achievements finalizer threw {e.GetType().Name}: {e.Message}");
+                return null;
+            }
+        }
     }
 
     // ------------------------------------------------------------ 3. entering the Tour with players joined
@@ -202,20 +314,42 @@ internal static class CoopExtras
                     TourLog.Event("coop_challenges_moved", new() { ["moved"] = false, ["why"] = rt == null ? "no RectTransform" : "no canvas" });
                     return;
                 }
-                var before = $"parent={rt.parent?.name} anchorMin={rt.anchorMin} anchorMax={rt.anchorMax} pivot={rt.pivot} pos={rt.anchoredPosition}";
-                rt.SetParent(canvas.transform, false);
+                // 0.3.2: the panel is stretched to its parent's height (anchors (1,0)-(1,1), height
+                // = parent - 305). Re-anchoring it to a corner without fixing the size gave it a
+                // negative height, and the challenges were unreadable. Keep its on-screen size.
+                var size = rt.rect.size;
+                var before = $"parent={rt.parent?.name} anchorMin={rt.anchorMin} anchorMax={rt.anchorMax} pivot={rt.pivot} pos={rt.anchoredPosition} size={size} scale={rt.lossyScale}";
+                rt.SetParent(canvas.transform, true); // keep the world scale
                 rt.anchorMin = new Vector2(0f, 1f);
                 rt.anchorMax = new Vector2(0f, 1f);
                 rt.pivot = new Vector2(0f, 1f);
+                float scale = Mathf.Clamp(Plugin.CoopChallengesScale.Value, 0.25f, 4f);
+                rt.localScale = rt.localScale * scale;
+                rt.sizeDelta = size;
                 rt.anchoredPosition = new Vector2(Plugin.CoopChallengesOffsetX.Value, -Plugin.CoopChallengesOffsetY.Value);
                 TourLog.Event("coop_challenges_moved", new()
                 {
                     ["moved"] = true,
                     ["before"] = before,
-                    ["after"] = $"parent={rt.parent?.name} pos={rt.anchoredPosition} size={rt.rect.size}",
+                    ["after"] = $"parent={rt.parent?.name} pos={rt.anchoredPosition} size={rt.rect.size} scale={rt.lossyScale}",
                 });
             }
             catch (Exception e) { Plugin.Logger.LogWarning($"[coop] moving the challenges panel threw {e.GetType().Name}: {e.Message}"); }
         }
+    }
+}
+
+/// <summary>
+/// A plugin-owned MonoBehaviour (registered with Il2CppInterop's class injector) whose Update holds
+/// out players' meters at zero. It reads and writes only the mod's own state and interop fields.
+/// </summary>
+public sealed class CoopTicker : MonoBehaviour
+{
+    public CoopTicker(IntPtr ptr) : base(ptr) { }
+
+    public void Update()
+    {
+        try { CoopExtras.ClampOutMeters(); }
+        catch { /* never break the game loop */ }
     }
 }

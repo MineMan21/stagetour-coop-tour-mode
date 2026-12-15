@@ -27,6 +27,8 @@ public class Plugin : BasePlugin
     internal static ConfigEntry<bool> CoopChallengesTopLeft;
     internal static ConfigEntry<float> CoopChallengesOffsetX;
     internal static ConfigEntry<float> CoopChallengesOffsetY;
+    internal static ConfigEntry<float> CoopChallengesScale;
+    internal static ConfigEntry<bool> CoopAchievements;
 
     private Harmony _harmony;
 
@@ -61,6 +63,10 @@ public class Plugin : BasePlugin
             "Distance of the challenges panel from the left edge of the screen, in canvas units.");
         CoopChallengesOffsetY = Config.Bind("Coop", "ChallengesOffsetY", 40f,
             "Distance of the challenges panel from the top edge of the screen, in canvas units.");
+        CoopChallengesScale = Config.Bind("Coop", "ChallengesScale", 1f,
+            "Size of the challenges panel in co-op gigs (1 = the game's own size; 0.25 to 4).");
+        CoopAchievements = Config.Bind("Coop", "Achievements", true,
+            "Let the game process achievements after a co-op gig (with every player's stats). False skips achievements in co-op gigs.");
 
         Log.LogInfo($"{PluginInfo.NAME} {PluginInfo.VERSION} loading");
         if (!Enabled.Value)
@@ -93,6 +99,12 @@ public class Plugin : BasePlugin
         {
             int ok = 0, failed = 0, skipped = 0;
             ApplyHooks(CoopPatches.All, "Co-op", ref ok, ref failed, ref skipped);
+            if (CoopBandFailRule.Value)
+            {
+                // Holds out players' meters at zero every frame (fail rule, 0.3.4).
+                try { AddComponent<CoopTicker>(); }
+                catch (Exception e) { Log.LogWarning($"[coop] could not start the meter ticker ({e.GetType().Name}: {e.Message}); failed players may refill their meter."); }
+            }
             Log.LogInfo($"Co-op: {ok} hooks applied, {failed} failed, {skipped} off in config.");
             TourLog.Event("coop_loaded", new() { ["hooks_ok"] = ok, ["hooks_failed"] = failed, ["hooks_off"] = skipped, ["band_fail_rule"] = CoopBandFailRule.Value, ["score_divide_by_players"] = CoopScoreDivideByPlayers.Value, ["challenges_top_left"] = CoopChallengesTopLeft.Value });
         }
