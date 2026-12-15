@@ -1,0 +1,16 @@
+# Game-derived output: large and contains decompiled game code. Never commit.
+dump/
+interop-src/
+recon-out/
+recon-out*.tar.gz
+.tools/
+
+# Local machine settings
+tools/local.env
+
+# Build output
+bin/
+obj/
+*.user
+.vs/
+.idea/

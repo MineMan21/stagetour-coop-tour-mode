@@ -1,0 +1,51 @@
+# Stage Tour: Local Co-op Tour Mode (BepInEx mod)
+
+Adds 2 to 4 player **local** co-op (one PC, one controller or instrument per player) to Stage Tour's Tour Mode by reusing the game's existing local band system. No online play. Co-op runs never submit to leaderboards.
+
+**Status:** Phase 0 (recon). There is no plugin yet. See [PROGRESS.md](PROGRESS.md) and [PLAN.md](PLAN.md).
+
+## Requirements
+
+- Stage Tour (Windows build; on Linux, run it through Proton)
+- BepInEx 6 bleeding edge **be.793** for Unity IL2CPP x64, with `BepInEx/interop/` already generated (start the game once with BepInEx installed)
+- On Linux under Proton, set the launch option `WINEDLLOVERRIDES="winhttp=n,b" %command%`
+
+## Phase 0: recon tooling (Linux)
+
+These scripts only **read** the game folder. They write to `dump/`, `interop-src/`, `recon-out/` and `.tools/` in this repo. All of those are gitignored because they hold decompiled game code or downloaded tools.
+
+1. Optional: if your game isn't at `~/.local/share/Steam/steamapps/common/STAGE TOUR`, copy `tools/local.env.example` to `tools/local.env` and set `GAME_DIR`.
+2. On the host, create the dev box (Ubuntu 24.04 with .NET 8, python3, curl, unzip):
+   ```bash
+   tools/phase0/00-setup-distrobox.sh
+   ```
+3. Enter the box and download the tools (Cpp2IL, Il2CppDumper and ilspycmd; see the script header for sources):
+   ```bash
+   distrobox enter stagetour-dev
+   ```
+   ```bash
+   tools/phase0/01-get-tools.sh
+   ```
+4. Still in the box, from the repo root, run everything:
+   ```bash
+   tools/phase0/run-all.sh
+   ```
+   Or run the steps one at a time:
+
+   | Script | What it does |
+   |---|---|
+   | `04-scan-environment.sh` | Lists anti-cheat files, native plugins, online and input middleware, the Unity version, and the BepInEx log head and warnings |
+   | `02-dump.sh` | Checks that `global-metadata.dat` isn't encrypted (and **stops** if it is), then runs Cpp2IL and Il2CppDumper (Il2CppDumper only if the metadata version is 29 or lower) |
+   | `03-decompile-interop.sh` | Runs ilspycmd on `BepInEx/interop/Assembly-CSharp.dll` and the other non-Unity, non-System assemblies |
+   | `05-extract-and-pack.sh` | Builds a signatures-only index (no method bodies) and packs `recon-out.tar.gz` |
+5. Send `recon-out.tar.gz` back for analysis.
+
+## Repository layout
+
+```
+CLAUDE.md      short pointer for the coding agent
+PLAN.md        project brief and phase plan
+PROGRESS.md    phase status, decisions, answered questions
+tools/         build, deploy and recon scripts (Linux now; Windows equivalents later)
+src/           the plugin (from Phase 1)
+```
