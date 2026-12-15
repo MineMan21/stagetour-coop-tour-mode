@@ -14,3 +14,7 @@ obj/
 *.user
 .vs/
 .idea/
+
+# Python
+__pycache__/
+*.pyc
