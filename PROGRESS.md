@@ -52,7 +52,7 @@ The scripts were tested here against a synthetic fake game folder and synthetic 
 
 ## Phase 1 log
 
-### Step 1: plugin project and Tour logger (written, not yet built)
+### Step 1: plugin project and Tour logger (builds cleanly against the native Linux interop, 2026-12-15)
 
 - `src/StageTourCoop/` is a BepInEx 6 IL2CPP plugin targeting `net6.0`. It references `BepInEx/core` and every `BepInEx/interop/*.dll` **directly from the game folder**, so no BepInEx NuGet feed is needed and the versions always match the install. The StageTourRemapper csproj wasn't available (codeberg is blocked from the agent's session); the project follows the standard BepInEx 6 IL2CPP layout.
 - `tools/build.sh` and `tools/deploy.sh` build the plugin and copy it to `BepInEx/plugins/StageTourCoop/`.
