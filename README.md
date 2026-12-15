@@ -2,7 +2,7 @@
 
 Adds 2 to 4 player **local** co-op (one PC, one controller or instrument per player) to Stage Tour's Tour Mode by reusing the game's existing local band system. No online play. Co-op runs never submit to leaderboards.
 
-**Status:** Phase 3 (MVP co-op gigs, plugin 0.3.1), waiting for the first real 2-player test. The research loggers from Phases 1–2 are still included. See [PROGRESS.md](PROGRESS.md) and [PLAN.md](PLAN.md).
+**Status:** Phase 3 (MVP co-op gigs, plugin 0.3.2), fixes from the first real 2-player test, waiting for the next test. The research loggers from Phases 1–2 are still included. See [PROGRESS.md](PROGRESS.md) and [PLAN.md](PLAN.md).
 
 ## Requirements
 
@@ -78,31 +78,33 @@ After the first run, edit `BepInEx/config/stagetour.coop.tourmode.cfg`:
 | Logging | LogStateToBepInExLog | true | Write full state dumps to `LogOutput.log` (otherwise only event names) |
 | Logging | TraceHooks | true | Write a `{"trace": ...}` line to the JSON log when a hook is entered, before it reads game state (locates native crashes) |
 | Logging | BandLogger | true | Phase 2 research logger (read-only): join/leave, devices, per-player settings, band launch, fails, per-player results. Needs TourLogger |
-| Logging | XrefDump | true | Once at startup, write which methods a few game methods call (read-only research aid, see HOOKS.md) |
 | Coop | Enabled | true | Local co-op in Tour gigs (Phase 3). Only works while the game is offline (not logged in) |
-| Coop | BandFailRule | true | Quickplay fail rule: the band can save a failed player; the gig is lost only when every player has failed. False = the Tour's rule (one fail ends the gig) |
+| Coop | BandFailRule | true | Co-op fail rule (like Quickplay no-fail): a player whose meter hits zero is out for the rest of the song; the gig is lost only when every player is out. False = the Tour's rule (one fail ends the gig) |
 | Coop | ScoreDivideByPlayers | true | Divide the score a co-op gig adds to the Tour by the number of players |
+| Coop | ChallengesTopLeft | true | In co-op gigs, move the challenges panel to the top-left corner so it doesn't cover highways |
+| Coop | ChallengesOffsetX / ChallengesOffsetY | 40 / 40 | Distance of the challenges panel from the left and top edges of the screen |
 | Hooks | `<PatchClassName>` | true | One switch per hook (e.g. `Tour_NextGameState`). Turn one off to rule it out after a crash; see HOOKS.md |
 
-## Playing Tour co-op (plugin 0.3.1, MVP)
+## Playing Tour co-op (plugin 0.3.2, MVP)
 
 1. **Keep the game offline** (not logged in; "Authorization failed" is fine). Co-op switches itself off while the game is logged in, so co-op scores can never reach a leaderboard.
 2. Start or continue a Tour with player 1 as usual.
-3. Join extra guitars or gamepads before or after entering the Tour (up to 4 players). If the "single player only" message still pops up, just dismiss it: the player stays joined.
+3. Join extra guitars or gamepads in the main menu or on the Tour timeline (up to 4 players). If the "single player only" message still pops up, just dismiss it: the player stays joined.
 4. Pick the gig, the part and the act as usual. The part you pick in the Tour's song picker is **player 1's**. Players 2–4 play the part set in their own profile (MVP; the per-player picker comes in Phase 4).
 5. Everyone plays at the **Tour's difficulty**.
-6. Quickplay fail rules: a failed player can be saved by the band. The gig is lost only when every player has failed.
+6. Fail rule: a player whose meter hits zero is **out for the rest of the song** (their meter can't be refilled). The gig is lost only when every player is out.
 7. The score the gig adds to the Tour is divided by the number of players.
+8. The challenges panel moves to the top-left corner in co-op gigs.
 
 If anything goes wrong at gig launch, the mod removes players 2–4 and the gig runs solo. The log line `coop_fallback_solo` says why. To turn co-op off, set `[Coop] Enabled = false`.
 
-### Phase 3 test checklist (plugin 0.3.1)
+### Phase 3 test checklist (plugin 0.3.2)
 
-Build and deploy 0.3.1 first (see above). Keep the game offline. Tick each line and note anything odd (what you saw, which player, roughly when).
+Build and deploy 0.3.2 first (see above). Keep the game offline. Tick each line and note anything odd (what you saw, which player, roughly when).
 
 **Joining**
 - [ ] Join a second guitar on the Tour timeline. No "single player only" dialog; the player stays joined.
-- [ ] Join both guitars in the main menu, then start or continue a Tour. If the dialog shows, dismiss it: player 2 must stay joined.
+- [ ] Join both guitars in the main menu, then open Tour mode. It must open with both players joined (0.3.1 refused). If a dialog shows, dismiss it: player 2 must stay joined.
 - [ ] The same with a gamepad as player 2 (**mixed devices: guitar + gamepad**).
 - [ ] Optional: a third player, then 4 if you have the devices.
 
@@ -113,13 +115,17 @@ Build and deploy 0.3.1 first (see above). Keep the game offline. Tick each line 
 - [ ] Both players' notes are scored (watch both scores go up).
 
 **Fail rules**
-- [ ] Player 2 stops playing until they fail, then plays again. The gig keeps going and player 2 is saved.
-- [ ] Player 1 fails and is saved the same way (wait until player 2 is saved first: two failed players at once is a whole-band fail).
-- [ ] On a later gig, **both** players stop playing. The gig fails and the Tour ends as usual (only do this when you're ready to lose the run).
+- [ ] Player 2 stops playing until their meter hits zero, then plays again. The gig keeps going, and player 2's meter **stays at zero** for the rest of the song.
+- [ ] The next song, player 2's meter works normally again.
+- [ ] On a later gig, **both** players stop playing. When the second one hits zero, the gig fails and the Tour ends as usual (only do this when you're ready to lose the run).
 
 **Score and results**
 - [ ] Finish a gig with 2 players. Note the band score at the end of the song and the Tour score before and after the results screen.
+- [ ] The gig is awarded: results screen, then the Tour moves on (0.3.1 sent you back to the same gig with nothing awarded).
 - [ ] The results screen and the Tour timeline after the gig look normal; you can pick the next gig.
+
+**HUD**
+- [ ] The challenges panel sits in the top-left corner and covers no highway. If it's in a bad spot, change `[Coop] ChallengesOffsetX/Y`.
 - [ ] Play 2–3 gigs in a row as a band, including the shop between gigs.
 
 **Safety**

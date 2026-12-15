@@ -7,7 +7,7 @@
 | 0. Recon | Done. See [RECON.md](RECON.md) |
 | 1. Map Tour Mode at runtime | Done, signed off 2026-12-15. Logger 0.1.1 works on the native Linux build. [TOUR_MODEL.md](TOUR_MODEL.md) is built from three real sessions: 4 gigs, the shop, a boss, a venue change, a run lost to a fail, and the single-player enforcement |
 | 2. Map local band play | Done, reviewed 2026-12-15. [BAND_MODEL.md](BAND_MODEL.md). The human chose approach A (decisions below) |
-| 3. MVP co-op gigs | In progress. 0.3.0: joining works, gigs never start (game check in `GameplayManager.Awake`). 0.3.1 works around it but crashes at the first join; bisecting (step 3) |
+| 3. MVP co-op gigs | In progress. 0.3.1 (with the xref dump off): the first real 2-player Tour gig ran. 0.3.2 fixes the four issues from that test (step 4); waiting for its test |
 | 4. Co-op Tour flow | Not started |
 | 5. Balance and polish | Not started |
 
@@ -212,10 +212,33 @@ The scripts were tested here against a synthetic fake game folder and synthetic 
 - Bisecting with config switches, no rebuild: `[Logging] XrefDump`, then `[Hooks] Coop_SkipKickOnDialogClose`, then `[Hooks] Coop_CampaignPlayerCheck`.
 - One useful fact from the dump: `GameplayManager.SpawnPlayers` has exactly one caller, inside `GameplayManager.Awake`. C8 restoring players in the `SpawnPlayers` prefix is the right place. `GameplayManager.OnPlayerAdded` has no direct callers (event handler).
 
-**Open questions for the 2-player test** (static analysis can't answer these):
-1. Does skipping `OnPlayerFailed`/`OnPlayerRecovered` for a carried player break anything: fail visuals on that highway, the band save itself, star power, or the fail-out when the whole band fails?
+### Step 4: first co-op Tour gig, and the 0.3.2 fixes (2026-12-15)
+
+**Bisect result:** with `[Logging] XrefDump = false`, 0.3.1 no longer crashes at the first join. The xref dump was the cause. **0.3.2 removes it** (file, config entry and call).
+
+**What worked** (0.3.1 session, 2 players):
+- C8 got the gig past `GameplayManager.Awake`: 2 highways, `controller_count` 2, `band_engine_count` 2.
+- Player 1 got the Tour part (FiveFretRhythm). Player 2 kept their profile part (FiveFretGuitar) and was set to the Tour's difficulty (Hard) by C3.
+- Each engine used its own part's chart (note counts 350 and 576). **Open question 3 is answered:** in campaign mode each engine uses its own profile part.
+- Leaderboard safety held: `upload_stream_active` false, `login_check` "offline".
+
+**What the human reported, and the 0.3.2 fix for each:**
+1. **Fail rule.** A player whose meter hit zero could refill it by playing (fail at 13:53:07, recovered at 13:53:12), because C4 skipped the game's whole fail handler. **New rule from the human:** like Quickplay no-fail, a player at zero is out for the rest of the song and can't be brought back; when every player is out, the Tour fails. 0.3.2: C4 marks the player out and locks their meter (sets the `HealthBar`'s `HealthOnNoteHit` and `HealthOnNoteHitSp` to 0, found through the engine config); C5 blocks any recover for a player who is out. The last player out runs the game's handler, which fails the Tour. The out list resets at every song spawn.
+2. **Tour entry with 2+ players.** With more than one player joined, the main menu wouldn't open Tour mode, so players could only join on the Tour timeline (where the Tour's part picker only applies to player 1). In the log, player 2 was removed through `RemoveLocalPlayer` without `RemoveNewPlayer` and without C9 firing, so it's a main-menu path. 0.3.2: C10, a postfix on `MainMenu.IsInSingleMode()` (the check `ShowCampaignSubMenu`/`EnterCampaign` use) that reports single mode while co-op is allowed. The original value is logged (`coop_tour_entry`).
+3. **Nothing awarded after the first gig.** `Tour.FinishSong` threw `InvalidOperationException: An invalid tour song result was created!`, so the game returned to the gig's start page. 0.3.2: the C7 prefix checks `TourSongResult.IsValid()`. If it's false, it merges the `PlayerResultStats` collection inside `ResultStats` into one entry (player 1's, with the summed score; failed only if everyone failed) and logs the `ResultStats` field layout and `IsValid()` before and after (`coop_result_check`). The C7 postfix then divides the added score by the player count as before. **Unverified:** that more than one player's stats is what makes the result invalid; `ResultStats` didn't decompile (ilspy gap), so the log shows its fields.
+4. **Challenges cover highways.** 0.3.2: C11, a postfix on `CrowdDesireProgressContainer.GameplayStart()`, moves the panel to the top-left corner of the screen in co-op gigs (`[Coop] ChallengesTopLeft`, offsets `ChallengesOffsetX/Y`).
+
+**Open questions for the 0.3.2 test:**
+10. Does locking `HealthOnNoteHit`/`HealthOnNoteHitSp` keep the meter at zero? Is there another health source (star power activation, the Tour's crowd items)? `coop_player_out` shows whether the lock took; `coop_recover_blocked` shows a refill anyway.
+11. When every player is out, does the game's handler still fail the Tour, given it skipped the earlier players' fails?
+12. Is `IsInSingleMode()` the check that blocks the main-menu Tour entry? (`coop_tour_entry`: `single_mode` false and `changed` true when 2 players enter.) If the event never shows, or the Tour still refuses, the block is elsewhere.
+13. Is the 2-player result invalid because of the player count, and does the merge make it valid? (`coop_result_check`: `valid_before`, `changed`, `valid_after`.) Does the Tour then award the gig and move on?
+14. Is there one challenges panel, or one per highway? If there are several, 0.3.2 stacks them in the corner. Does the panel look right after the move (size, scale)?
+
+**Open questions for the 2-player test** (static analysis can't answer these; 1–9 from steps 1–3):
+1. Does skipping `OnPlayerFailed`/`OnPlayerRecovered` for a player who is out break anything: fail visuals on that highway, star power, or the fail-out when the whole band fails? (0.3.1: the gig went on and the meter refilled; see step 4.)
 2. Does the Tour push its part and difficulty to every player, or only slot 0? (`coop_spawn_prepared` logs before/after per player.)
-3. Does each engine in campaign mode use its own profile part, or the Tour's single `_currentInstrument`? Does player 2 get a chart if the song lacks their part?
+3. **Answered (step 4):** each engine uses its own profile part and chart. Still open: does player 2 get a chart if the song lacks their part?
 4. Is the score the Tour adds for a 2-player gig the band score, or player 1's? (`coop_score_applied`: `added_by_game` vs `coop_song_end.band_score`.) If it's player 1's only, dividing it is wrong and the rule needs changing.
 5. Does anything else remove players 2–4 between gigs (e.g. `CampaignMenuManager.OnEnable`, the shop, the results screen)? A guest was once removed after Quickplay with no known cause.
 6. Which part does a Guest profile on a gamepad get by default, and can it be changed before the Tour?
@@ -229,6 +252,7 @@ The scripts were tested here against a synthetic fake game folder and synthetic 
   - Approach A: let joined players into the Tour's own gig launch.
   - Every player plays at the Tour's difficulty.
   - Quickplay fail rules: the band can save a failed player, and the run is lost only when the whole band fails.
+    - **Changed after the first co-op gig** (step 4, the human): like Quickplay no-fail, a player whose meter hits zero is out for the rest of the song and can't be brought back; when every player is out, the Tour fails.
   - The score into the Tour is the band score ÷ number of players (config option).
   - Parts are picked per player in the Tour's song picker ("Player 1's part", "Player 2's part", ...).
     - Planned: the Phase 3 MVP keeps players 2–4 on their profile's part; the per-player picker comes in Phase 4.

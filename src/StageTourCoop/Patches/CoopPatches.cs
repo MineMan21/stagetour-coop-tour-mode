@@ -27,7 +27,8 @@ namespace StageTourCoop.Patches;
 /// Rules (decided by the human, 2026-12-15):
 /// - extra players may stay in the Tour instead of being kicked;
 /// - every player plays at the Tour's difficulty; players 2-4 keep their own part (MVP);
-/// - Quickplay fail rules: the run is lost only when the whole band has failed;
+/// - Quickplay no-fail style: a player whose meter hits zero is out for the rest of the song
+///   (the meter can't refill); the Tour fails only when every player is out (0.3.2);
 /// - the score added to the Tour is divided by the number of players;
 /// - co-op never runs while the game is logged in (leaderboard safety, ground rule 2).
 /// </summary>
@@ -44,6 +45,8 @@ internal static class CoopPatches
         typeof(Coop_PlayerRecovered),
         typeof(Coop_SongEnd),
         typeof(Coop_TourScore),
+        typeof(CoopExtras.Coop_TourEntry),
+        typeof(CoopExtras.Coop_ChallengesTopLeft),
     };
 
     // ------------------------------------------------------------ state
@@ -52,7 +55,8 @@ internal static class CoopPatches
     internal static bool GigActive;
     private static int _gigPlayers;
     private static readonly Dictionary<int, Instrument> SavedParts = new();
-    private static readonly HashSet<IntPtr> CarriedFails = new();
+    /// <summary>Controllers that failed this song. They stay out until the song ends.</summary>
+    private static readonly HashSet<IntPtr> OutPlayers = new();
     private static int _songEndControllers;
     private static readonly List<(int slot, GamePlayer player)> Hidden = new();
 
@@ -63,7 +67,7 @@ internal static class CoopPatches
         _gigPlayers = 0;
         _songEndControllers = 0;
         SavedParts.Clear();
-        CarriedFails.Clear();
+        OutPlayers.Clear();
     }
 
     /// <summary>
@@ -345,6 +349,7 @@ internal static class CoopPatches
                 var tour = GlobalVariables.Tour;
                 var c = GlobalVariables.Players;
                 if (tour == null || c == null) { EndGig("no Tour or players at spawn"); return; }
+                OutPlayers.Clear(); // a new song (or a restart): everyone is back in
 
                 var difficulty = tour.Difficulty;
                 var changes = new List<object>();
@@ -385,11 +390,11 @@ internal static class CoopPatches
     }
 
     /// <summary>
-    /// Quickplay fail rule in co-op Tour gigs. In a Tour gig, the game starts the Tour fail-out
-    /// as soon as one player fails (BAND_MODEL §6). In co-op, a failed player is "carried":
-    /// the game's fail handler is skipped while at least one other player is still playing, so
-    /// the band can save them. When the last player fails, the game's handler runs and the
-    /// Tour fails out as usual.
+    /// Fail rule in co-op Tour gigs (0.3.2, the human's rule): like Quickplay no-fail, a player
+    /// whose meter hits zero is out for the rest of the song, and their meter can't be refilled.
+    /// The game's own Tour handler (which starts the Tour fail-out at the first fail, BAND_MODEL
+    /// §6) is skipped while at least one player is still in. When the last player is out, the
+    /// game's handler runs and the Tour fails out as usual.
     /// </summary>
     [HarmonyPatch(typeof(GameplayManager), nameof(GameplayManager.OnPlayerFailed))]
     internal static class Coop_PlayerFailed
@@ -402,27 +407,36 @@ internal static class CoopPatches
                 int total = ControllerCount(__instance);
                 if (total <= 1) return true;
 
-                CarriedFails.Add(controller.Pointer);
-                bool wholeBand = CarriedFails.Count >= total;
-                TourLog.Event(wholeBand ? "coop_band_failed" : "coop_player_carried", new()
+                bool first = OutPlayers.Add(controller.Pointer);
+                bool wholeBand = OutPlayers.Count >= total;
+                var info = new Dictionary<string, object>
                 {
                     ["player"] = StateDump.S(() => controller.Player?.Profile?.Name),
-                    ["failed"] = CarriedFails.Count,
+                    ["out"] = OutPlayers.Count,
                     ["controllers"] = total,
-                });
+                    ["already_out"] = !first,
+                };
                 if (wholeBand)
                 {
                     // Let the game handle this one normally: it starts the Tour fail-out.
-                    CarriedFails.Remove(controller.Pointer);
+                    TourLog.Event("coop_band_failed", info);
                     return true;
                 }
+                if (first)
+                {
+                    foreach (var kv in CoopExtras.LockMeter(controller)) info[kv.Key] = kv.Value;
+                }
+                TourLog.Event("coop_player_out", info);
                 return false;
             }
             catch (Exception e) { Warn("GameplayManager.OnPlayerFailed", e); return true; }
         }
     }
 
-    /// <summary>Skip the game's recover handler for a player whose fail handler was skipped, to keep its counters consistent.</summary>
+    /// <summary>
+    /// A player who is out stays out: the game's recover handler is skipped for them, so a meter
+    /// that refills anyway (if the meter lock didn't take) doesn't bring them back this song.
+    /// </summary>
     [HarmonyPatch(typeof(GameplayManager), nameof(GameplayManager.OnPlayerRecovered))]
     internal static class Coop_PlayerRecovered
     {
@@ -431,11 +445,11 @@ internal static class CoopPatches
             try
             {
                 if (!GigActive || controller == null) return true;
-                if (!CarriedFails.Remove(controller.Pointer)) return true;
-                TourLog.Event("coop_player_saved", new()
+                if (!OutPlayers.Contains(controller.Pointer)) return true;
+                TourLog.Event("coop_recover_blocked", new()
                 {
                     ["player"] = StateDump.S(() => controller.Player?.Profile?.Name),
-                    ["still_failed"] = CarriedFails.Count,
+                    ["out"] = OutPlayers.Count,
                 });
                 return false;
             }
@@ -486,10 +500,16 @@ internal static class CoopPatches
     [HarmonyPatch(typeof(CampaignTour), nameof(CampaignTour.FinishSong))]
     internal static class Coop_TourScore
     {
-        private static void Prefix(CampaignTour __instance, out ulong __state)
+        private static void Prefix(CampaignTour __instance, TourSongResult songResults, out ulong __state)
         {
             __state = 0;
-            try { if (GigActive) __state = __instance.Stats.TotalScore; }
+            try
+            {
+                if (!GigActive) return;
+                __state = __instance.Stats.TotalScore;
+                // 0.3.1: the Tour rejected the band's result ("An invalid tour song result was created!").
+                if (songResults != null) CoopExtras.MakeResultSinglePlayer(songResults);
+            }
             catch (Exception e) { Warn("Tour.FinishSong prefix", e); }
         }
 
