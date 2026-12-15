@@ -59,8 +59,12 @@ internal static class CoopPatches
     private static readonly Dictionary<int, Instrument> SavedParts = new();
     /// <summary>Controllers that failed this song. They stay out until the song ends.</summary>
     private static readonly HashSet<IntPtr> OutPlayers = new();
+    /// <summary>The out controllers in the order they failed (for the band-fail replay).</summary>
+    private static readonly List<PlayerController> OutOrder = new();
     private static int _songEndControllers;
     private static readonly List<(int slot, GamePlayer player)> Hidden = new();
+
+    private static int GigPlayerCount() => _songEndControllers > 0 ? _songEndControllers : _gigPlayers;
 
     private static void EndGig(string why)
     {
@@ -70,6 +74,7 @@ internal static class CoopPatches
         _songEndControllers = 0;
         SavedParts.Clear();
         OutPlayers.Clear();
+        OutOrder.Clear();
         CoopExtras.ResetOutMeters();
         CoopExtras.ForgetMerge();
     }
@@ -354,6 +359,7 @@ internal static class CoopPatches
                 var c = GlobalVariables.Players;
                 if (tour == null || c == null) { EndGig("no Tour or players at spawn"); return; }
                 OutPlayers.Clear(); // a new song (or a restart): everyone is back in
+                OutOrder.Clear();
                 CoopExtras.ResetOutMeters();
 
                 var difficulty = tour.Difficulty;
@@ -398,14 +404,26 @@ internal static class CoopPatches
     /// Fail rule in co-op Tour gigs (0.3.2, the human's rule): like Quickplay no-fail, a player
     /// whose meter hits zero is out for the rest of the song, and their meter can't be refilled.
     /// The game's own Tour handler (which starts the Tour fail-out at the first fail, BAND_MODEL
-    /// §6) is skipped while at least one player is still in. When the last player is out, the
-    /// game's handler runs and the Tour fails out as usual.
+    /// §6) is skipped while at least one player is still in.
+    ///
+    /// When the last player is out (0.3.6): the 0.3.5 test showed that just running the game's
+    /// handler for the last player does not fail the Tour. The game had seen only that one fail
+    /// (<c>_playerFailCount</c> 1 of 2 controllers), and the song played on. So the game's handler
+    /// is first replayed for every player who went out earlier, in order, then run for the last
+    /// one. If the Tour still isn't failing out after that (<c>_isTourFailingOut</c>), the postfix
+    /// calls <c>CheckBandFailed()</c>, and then the game's own Tour fail-out
+    /// (<c>FailOutTourAsync()</c>, the path a solo Tour fail takes). Each step is logged.
     /// </summary>
     [HarmonyPatch(typeof(GameplayManager), nameof(GameplayManager.OnPlayerFailed))]
     internal static class Coop_PlayerFailed
     {
-        private static bool Prefix(GameplayManager __instance, PlayerController controller)
+        /// <summary>Set while the game's handler is replayed for earlier fails: let it through untouched.</summary>
+        private static bool _replaying;
+
+        private static bool Prefix(GameplayManager __instance, PlayerController controller, out bool __state)
         {
+            __state = false;
+            if (_replaying) return true;
             try
             {
                 if (!GigActive || !Plugin.CoopBandFailRule.Value || controller == null) return true;
@@ -413,6 +431,7 @@ internal static class CoopPatches
                 if (total <= 1) return true;
 
                 bool first = OutPlayers.Add(controller.Pointer);
+                if (first) OutOrder.Add(controller);
                 bool wholeBand = OutPlayers.Count >= total;
                 var info = new Dictionary<string, object>
                 {
@@ -423,9 +442,31 @@ internal static class CoopPatches
                 };
                 if (wholeBand)
                 {
-                    // Let the game handle this one normally: it starts the Tour fail-out.
+                    __state = true;
+                    info["fail_count_before"] = StateDump.S(() => __instance._playerFailCount);
+                    var replayed = new List<object>();
+                    _replaying = true;
+                    try
+                    {
+                        foreach (var c in OutOrder)
+                        {
+                            if (c == null || c.Pointer == controller.Pointer) continue;
+                            try
+                            {
+                                __instance.OnPlayerFailed(c);
+                                replayed.Add(StateDump.S(() => c.Player?.Profile?.Name));
+                            }
+                            catch (Exception e) { replayed.Add($"error: {e.GetType().Name}: {e.Message}"); }
+                        }
+                    }
+                    finally { _replaying = false; }
+                    info["replayed_earlier_fails"] = replayed;
+                    info["fail_count_after_replay"] = StateDump.S(() => __instance._playerFailCount);
+                    bool failingOut = StateDump.S(() => __instance._isTourFailingOut) is true;
+                    info["tour_failing_out_after_replay"] = failingOut;
                     TourLog.Event("coop_band_failed", info);
-                    return true;
+                    // The Tour fail-out already started: don't start it a second time.
+                    return !failingOut;
                 }
                 if (first)
                 {
@@ -435,6 +476,28 @@ internal static class CoopPatches
                 return false;
             }
             catch (Exception e) { Warn("GameplayManager.OnPlayerFailed", e); return true; }
+        }
+
+        private static void Postfix(GameplayManager __instance, bool __state)
+        {
+            if (!__state || _replaying) return;
+            var info = new Dictionary<string, object>();
+            try
+            {
+                info["fail_count"] = StateDump.S(() => __instance._playerFailCount);
+                info["tour_failing_out"] = StateDump.S(() => __instance._isTourFailingOut);
+                if (StateDump.S(() => __instance._isTourFailingOut) is true) { info["action"] = "none: the game is failing the Tour out"; return; }
+
+                __instance.CheckBandFailed();
+                info["after_check_band_failed"] = StateDump.S(() => __instance._isTourFailingOut);
+                if (StateDump.S(() => __instance._isTourFailingOut) is true) { info["action"] = "CheckBandFailed"; return; }
+
+                __instance.FailOutTourAsync();
+                info["after_fail_out_tour"] = StateDump.S(() => __instance._isTourFailingOut);
+                info["action"] = "FailOutTourAsync";
+            }
+            catch (Exception e) { info["error"] = $"{e.GetType().Name}: {e.Message}"; }
+            finally { TourLog.Event("coop_band_fail_out", info); }
         }
     }
 
@@ -515,7 +578,7 @@ internal static class CoopPatches
                 if (!GigActive) return;
                 __state = __instance.Stats.TotalScore;
                 // 0.3.1: the Tour rejected the band's result ("An invalid tour song result was created!").
-                if (songResults != null) CoopExtras.MakeResultSinglePlayer(songResults);
+                if (songResults != null) CoopExtras.MakeResultSinglePlayer(songResults, GigPlayerCount());
             }
             catch (Exception e) { Warn("Tour.FinishSong prefix", e); }
         }
@@ -525,12 +588,15 @@ internal static class CoopPatches
             try
             {
                 if (!GigActive) return;
-                int players = _songEndControllers > 0 ? _songEndControllers : _gigPlayers;
+                int players = GigPlayerCount();
                 var stats = __instance.Stats;
                 ulong after = stats.TotalScore;
                 ulong added = after >= __state ? after - __state : 0;
                 ulong scaled = added;
-                if (Plugin.CoopScoreDivideByPlayers.Value && players > 1)
+                bool inResult = CoopExtras.ScoreDividedInResult;
+                // Normally the merged result already carries the divided score (0.3.6). Only if
+                // no merge happened, divide what the Tour added, as 0.3.5 did.
+                if (!inResult && Plugin.CoopScoreDivideByPlayers.Value && players > 1)
                 {
                     scaled = added / (ulong)players;
                     stats.TotalScore = __state + scaled;
@@ -539,6 +605,7 @@ internal static class CoopPatches
                 {
                     ["song"] = StateDump.Song(entry),
                     ["players"] = players,
+                    ["divided_in_result"] = inResult,
                     ["total_before"] = __state,
                     ["added_by_game"] = added,
                     ["added_after_scaling"] = scaled,

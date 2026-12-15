@@ -16,6 +16,7 @@ using RebirthCommon.Info;
 using RebirthCommon.Song;
 using StageTourCoop.Logging;
 using UnityEngine;
+using UnityEngine.UI;
 using MainMenuScreen = RebirthClient.Menu.MainMenu.MainMenu;
 using TourSongResult = RebirthClient.Common.Campaign.TourSongResult;
 
@@ -80,8 +81,14 @@ internal static class CoopExtras
             }
             info["ticks_at_fail"] = bar._TickAmount_k__BackingField;
             info["bonus_units_at_fail"] = bar._bonusUnits;
+            info["has_failed_at_fail"] = bar._HasFailed_k__BackingField;
+            info["band_failed_flag_at_fail"] = bar._bandFailed;
             if (!OutBars.Any(b => b.Pointer == bar.Pointer)) OutBars.Add(bar);
-            info["meter_lock"] = "meter held at zero every frame";
+            bool noGain = Plugin.CoopOutMeterNoGain.Value;
+            if (noGain) SetNoGainFlags(bar);
+            info["meter_lock"] = noGain
+                ? "meter failed flags set; meter also held at zero every frame"
+                : "meter held at zero every frame";
         }
         catch (Exception e) { info["meter_lock"] = $"failed: {e.GetType().Name}: {e.Message}"; }
         return info;
@@ -98,6 +105,7 @@ internal static class CoopExtras
             {
                 var bar = OutBars[i];
                 // Interop field wrappers: plain memory writes at the field offsets, no native calls.
+                if (Plugin.CoopOutMeterNoGain.Value) SetNoGainFlags(bar);
                 if (bar._TickAmount_k__BackingField != 0 || bar._bonusUnits != 0)
                 {
                     bar._TickAmount_k__BackingField = 0;
@@ -111,6 +119,22 @@ internal static class CoopExtras
                 Plugin.Logger.LogWarning($"[coop] meter clamp threw {e.GetType().Name}: {e.Message}; dropped that meter.");
             }
         }
+    }
+
+    /// <summary>
+    /// 0.3.5 test: the per-frame reset kept an out player's meter at zero, but it flickered up
+    /// between resets (462 resets in one song): the game still added health on every note hit and
+    /// the HUD showed it before the reset. <c>HealthBar</c> has its own "failed" state:
+    /// <c>&lt;HasFailed&gt;k__BackingField</c> and <c>_bandFailed</c> (the one
+    /// <c>SetBandFailed</c> sets when a Quickplay band fails). Setting both for a player who is out
+    /// should make the game's own gain check refuse new health. Whether <c>CanGainHealth</c> reads
+    /// these flags can only be seen in game: if it does, <c>meter_clamp_frames</c> at song end
+    /// drops to (near) zero. <c>[Coop] OutMeterNoGain = false</c> turns this off.
+    /// </summary>
+    private static void SetNoGainFlags(HealthBar bar)
+    {
+        if (!bar._HasFailed_k__BackingField) bar._HasFailed_k__BackingField = true;
+        if (!bar._bandFailed) bar._bandFailed = true;
     }
 
     /// <summary>Forget the locked meters (new song or end of gig). Returns how many frames had to zero a meter.</summary>
@@ -150,7 +174,7 @@ internal static class CoopExtras
     /// <c>PlayerResultStats</c>, merge them into one entry (slot 0's, with the band's summed score;
     /// failed only if everyone failed). Logs the shape of ResultStats so a wrong guess shows up.
     /// </summary>
-    public static void MakeResultSinglePlayer(TourSongResult result)
+    public static void MakeResultSinglePlayer(TourSongResult result, int players)
     {
         var info = new Dictionary<string, object>();
         _merge = null;
@@ -168,19 +192,28 @@ internal static class CoopExtras
             foreach (var p in wrappers.Where(p => p.PropertyType == typeof(Il2CppReferenceArray<PlayerResultStats>)))
             {
                 if (p.GetValue(stats) is not Il2CppReferenceArray<PlayerResultStats> arr || arr.Length <= 1) continue;
-                var players = Enumerable.Range(0, arr.Length).Select(i => arr[i]).ToList();
-                var first = players.FirstOrDefault(x => x != null);
+                var entries = Enumerable.Range(0, arr.Length).Select(i => arr[i]).ToList();
+                var first = entries.FirstOrDefault(x => x != null);
                 if (first == null) continue;
                 var m = new Merge
                 {
                     Stats = stats.Pointer, Property = p, Original = arr,
                     First = first, OriginalScore = first._Score_k__BackingField, OriginalFailed = first._Failed_k__BackingField,
                 };
-                foreach (var x in players.Where(x => x != null))
+                foreach (var x in entries.Where(x => x != null))
                 {
                     m.TotalScore += x._Score_k__BackingField;
                     m.AllFailed &= x._Failed_k__BackingField;
                 }
+                // 0.3.6: divide the band score here, so the Tour adds the divided score itself.
+                // 0.3.5 divided TotalScore after the Tour had added the full score; the results
+                // screen then showed PREVIOUS = total - performance, which wrapped around below
+                // zero (18,446,744,073,709,433,907 on the first gig).
+                int divisor = Plugin.CoopScoreDivideByPlayers.Value && players > 1 ? players : 1;
+                m.TourScore = m.TotalScore / (ulong)divisor;
+                info["band_score"] = m.TotalScore;
+                info["score_for_tour"] = m.TourScore;
+                info["divided_by"] = divisor;
                 m.Merged = new Il2CppReferenceArray<PlayerResultStats>(1);
                 m.Merged[0] = first;
                 m.ApplyMerged(stats);
@@ -204,12 +237,12 @@ internal static class CoopExtras
         public PropertyInfo Property;
         public Il2CppReferenceArray<PlayerResultStats> Original, Merged;
         public PlayerResultStats First;
-        public ulong OriginalScore, TotalScore;
+        public ulong OriginalScore, TotalScore, TourScore;
         public bool OriginalFailed, AllFailed = true;
 
         public void ApplyMerged(Il2CppObjectBase stats)
         {
-            First._Score_k__BackingField = TotalScore;
+            First._Score_k__BackingField = TourScore;
             First._Failed_k__BackingField = AllFailed;
             Property.SetValue(stats, Merged);
         }
@@ -223,6 +256,9 @@ internal static class CoopExtras
     }
 
     public static void ForgetMerge() => _merge = null;
+
+    /// <summary>True when the last merge already put the divided band score into the result.</summary>
+    public static bool ScoreDividedInResult => _merge != null;
 
     /// <summary>
     /// 0.3.2 test: with the merged (one-player) result, <c>AchievementManager.ApplyResultStats</c>, which
@@ -318,6 +354,40 @@ internal static class CoopExtras
     [HarmonyPatch(typeof(CrowdDesireProgressContainer), nameof(CrowdDesireProgressContainer.GameplayStart))]
     internal static class Coop_ChallengesTopLeft
     {
+        /// <summary>
+        /// 0.3.5 test: the panel's corner was at the top left, but the challenge cards showed
+        /// middle-left. The panel is 775 units tall and the cards appear centred in it, which looks
+        /// like a layout group with middle alignment. If the panel has a <c>LayoutGroup</c>, align
+        /// its children to the top left. Also log the panel's components and children, so the
+        /// next test shows the real layout if this guess is wrong.
+        /// </summary>
+        private static Dictionary<string, object> AlignContentTop(RectTransform rt)
+        {
+            var info = new Dictionary<string, object>();
+            try
+            {
+                var comps = rt.GetComponents<Component>();
+                info["components"] = Enumerable.Range(0, comps.Length).Select(i => StateDump.S(() => comps[i].GetIl2CppType().Name)).ToList();
+                var children = new List<object>();
+                for (int i = 0; i < rt.childCount && i < 12; i++)
+                {
+                    var c = rt.GetChild(i).TryCast<RectTransform>();
+                    if (c == null) continue;
+                    children.Add($"{c.name} active={c.gameObject.activeSelf} anchorMin={c.anchorMin} anchorMax={c.anchorMax} pivot={c.pivot} pos={c.anchoredPosition} size={c.rect.size}");
+                }
+                info["children"] = children;
+                var group = rt.GetComponent<LayoutGroup>();
+                if (group == null) { info["layout_group"] = "none"; return info; }
+                info["layout_group"] = group.GetIl2CppType().Name;
+                info["alignment_before"] = group.childAlignment.ToString();
+                group.childAlignment = TextAnchor.UpperLeft;
+                info["alignment_after"] = group.childAlignment.ToString();
+                LayoutRebuilder.MarkLayoutForRebuild(rt);
+            }
+            catch (Exception e) { info["error"] = $"{e.GetType().Name}: {e.Message}"; }
+            return info;
+        }
+
         private static void Postfix(CrowdDesireProgressContainer __instance)
         {
             try
@@ -348,6 +418,7 @@ internal static class CoopExtras
                     ["moved"] = true,
                     ["before"] = before,
                     ["after"] = $"parent={rt.parent?.name} pos={rt.anchoredPosition} size={rt.rect.size} scale={rt.lossyScale}",
+                    ["layout"] = AlignContentTop(rt),
                 });
             }
             catch (Exception e) { Plugin.Logger.LogWarning($"[coop] moving the challenges panel threw {e.GetType().Name}: {e.Message}"); }

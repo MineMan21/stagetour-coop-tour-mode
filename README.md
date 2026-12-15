@@ -2,7 +2,7 @@
 
 Adds 2 to 4 player **local** co-op (one PC, one controller or instrument per player) to Stage Tour's Tour Mode by reusing the game's existing local band system. No online play. Co-op runs never submit to leaderboards.
 
-**Status:** Phase 3 (MVP co-op gigs, plugin 0.3.5), fixes from the 0.3.2 test, waiting for the next test. The research loggers from Phases 1–2 are still included. See [PROGRESS.md](PROGRESS.md) and [PLAN.md](PLAN.md).
+**Status:** Phase 3 (MVP co-op gigs, plugin 0.3.6), fixes from the 0.3.5 test, waiting for the next test. The research loggers from Phases 1–2 are still included. See [PROGRESS.md](PROGRESS.md) and [PLAN.md](PLAN.md).
 
 ## Requirements
 
@@ -85,24 +85,25 @@ After the first run, edit `BepInEx/config/stagetour.coop.tourmode.cfg`:
 | Coop | ChallengesOffsetX / ChallengesOffsetY | 40 / 40 | Distance of the challenges panel from the left and top edges of the screen |
 | Coop | ChallengesScale | 1 | Size of the challenges panel in co-op gigs (1 = the game's size) |
 | Coop | Achievements | true | Let achievements run after a co-op gig. False skips them in co-op gigs |
+| Coop | OutMeterNoGain | true | Also set an out player's meter to "failed" so it shouldn't refill at all (0.3.6, untested). False keeps only the per-frame reset to zero, which flickers |
 | Hooks | `<PatchClassName>` | true | One switch per hook (e.g. `Tour_NextGameState`). Turn one off to rule it out after a crash; see HOOKS.md |
 
-## Playing Tour co-op (plugin 0.3.5, MVP)
+## Playing Tour co-op (plugin 0.3.6, MVP)
 
 1. **Keep the game offline** (not logged in; "Authorization failed" is fine). Co-op switches itself off while the game is logged in, so co-op scores can never reach a leaderboard.
 2. Start or continue a Tour with player 1 as usual.
 3. Join extra guitars or gamepads **on the Tour timeline** (up to 4 players). Entering Tour mode from the main menu with 2+ players joined crashes with `[Hooks] Coop_TourEntry = true` (0.3.2), so set it to `false`. If the "single player only" message pops up, just dismiss it: the player stays joined.
 4. Pick the gig, the part and the act as usual. The part you pick in the Tour's song picker is **player 1's**. Players 2–4 play the part set in their own profile (MVP; the per-player picker comes in Phase 4).
 5. Everyone plays at the **Tour's difficulty**.
-6. Fail rule: a player whose meter hits zero is **out for the rest of the song** (their meter can't be refilled). The gig is lost only when every player is out.
-7. The score the gig adds to the Tour is divided by the number of players.
+6. Fail rule: a player whose meter hits zero is **out for the rest of the song** (their meter can't be refilled). When every player is out, the gig fails and the Tour ends, as in solo.
+7. The score the gig adds to the Tour is divided by the number of players (the results screen shows the divided score as PERFORMANCE).
 8. The challenges panel moves to the top-left corner in co-op gigs.
 
 If anything goes wrong at gig launch, the mod removes players 2–4 and the gig runs solo. The log line `coop_fallback_solo` says why. To turn co-op off, set `[Coop] Enabled = false`.
 
-### Phase 3 test checklist (plugin 0.3.5)
+### Phase 3 test checklist (plugin 0.3.6)
 
-Build and deploy 0.3.5 first (see above). Keep the game offline. Tick each line and note anything odd (what you saw, which player, roughly when).
+Build and deploy 0.3.6 first (see above). Keep the game offline. Tick each line and note anything odd (what you saw, which player, roughly when).
 
 **Joining**
 - [ ] Join a second guitar on the Tour timeline. No "single player only" dialog; the player stays joined.
@@ -117,17 +118,18 @@ Build and deploy 0.3.5 first (see above). Keep the game offline. Tick each line 
 - [ ] Both players' notes are scored (watch both scores go up).
 
 **Fail rules**
-- [ ] Player 2 stops playing until their meter hits zero, then plays again. The gig keeps going, and player 2's meter **stays at zero** for the rest of the song.
+- [ ] Player 2 stops playing until their meter hits zero, then plays again. The gig keeps going, and player 2's meter **stays at zero** for the rest of the song, without flickering up (0.3.5 flickered).
 - [ ] The next song, player 2's meter works normally again.
-- [ ] On a later gig, **both** players stop playing. When the second one hits zero, the gig fails and the Tour ends as usual (only do this when you're ready to lose the run).
+- [ ] On a later gig, **both** players stop playing. When the second one hits zero, the gig fails at once and the Tour ends as usual, without quitting from the pause menu (0.3.5 played on). Only do this when you're ready to lose the run.
 
 **Score and results**
 - [ ] Finish a gig with 2 players. Note the band score at the end of the song and the Tour score before and after the results screen.
-- [ ] The gig is awarded **and** the Tour moves on to the next gig (0.3.2 gave the rewards but stayed on the same gig and song).
+- [x] The gig is awarded **and** the Tour moves on to the next gig (works since 0.3.5).
+- [ ] On the results screen, PERFORMANCE is band score ÷ players, PREVIOUS is the Tour score before the gig (0 on the first gig), and TOTAL = PREVIOUS + PERFORMANCE. 0.3.5 showed a huge PREVIOUS number.
 - [ ] The results screen and the Tour timeline after the gig look normal; you can pick the next gig.
 
 **HUD**
-- [ ] The challenges panel sits in the top-left corner and covers no highway. If it's in a bad spot, change `[Coop] ChallengesOffsetX/Y`.
+- [ ] The challenge cards sit in the top-left corner (0.3.5: middle-left) and cover no highway. If it's in a bad spot, change `[Coop] ChallengesOffsetX/Y`.
 - [ ] Play 2–3 gigs in a row as a band, including the shop between gigs.
 
 **Safety**

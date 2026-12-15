@@ -7,7 +7,7 @@
 | 0. Recon | Done. See [RECON.md](RECON.md) |
 | 1. Map Tour Mode at runtime | Done, signed off 2026-12-15. Logger 0.1.1 works on the native Linux build. [TOUR_MODEL.md](TOUR_MODEL.md) is built from three real sessions: 4 gigs, the shop, a boss, a venue change, a run lost to a fail, and the single-player enforcement |
 | 2. Map local band play | Done, reviewed 2026-12-15. [BAND_MODEL.md](BAND_MODEL.md). The human chose approach A (decisions below) |
-| 3. MVP co-op gigs | In progress. 0.3.1 (with the xref dump off): the first real 2-player Tour gig ran. 0.3.2 fixes the four issues from that test (step 4). Its main-menu Tour entry hook (C10) crashes the game (step 5); C10 and the band logger are off (steps 5–6). 0.3.4 fixes the meter refill, the Tour not advancing after a gig, and the challenges size (step 7), but crashed at boot; 0.3.5 replaces its injected MonoBehaviour (step 8) |
+| 3. MVP co-op gigs | In progress. 0.3.1 (with the xref dump off): the first real 2-player Tour gig ran. 0.3.2 fixes the four issues from that test (step 4). Its main-menu Tour entry hook (C10) crashes the game (step 5); C10 and the band logger are off (steps 5–6). 0.3.4 fixes the meter refill, the Tour not advancing after a gig, and the challenges size (step 7), but crashed at boot; 0.3.5 replaces its injected MonoBehaviour (step 8). 0.3.5 works: gigs are awarded, the Tour advances, an out player stays out. 0.3.6 fixes the meter flicker, the results-screen score, the whole-band fail and the challenges position (step 9) |
 | 4. Co-op Tour flow | Not started |
 | 5. Balance and polish | Not started |
 
@@ -274,11 +274,32 @@ Session `tour-20261215-142700.jsonl` (band logger and C10 off). Player 2 joined 
 - Prime suspect: the class injector. It locates internal IL2CPP functions by scanning native code, like the xref scanner that crashed in 0.3.1, and this is the Linux build. Not confirmed.
 - **0.3.5:** no injected type. The per-frame meter clamp runs from C13, a postfix on `GameplayManager.Update`. Each hook now writes a `apply <PatchClass>` trace line before it is patched, so if C12 (or anything else) crashes while patching, the JSON log names it.
 
+### Step 9: 0.3.5 works; the 0.3.6 fixes (2026-12-15)
+
+Session `tour-20261215-144857.jsonl`. Boot fine (all `apply` traces, 12 co-op hooks). Player 2 joined on the timeline; two gigs.
+
+- **Gig 1 (Ballad of a Homeschooled Girl), 2 players:** Guest went out at 14:50:46 (`ticks_at_fail` 0); one `coop_recover_blocked`, one repeat fail; `meter_clamp_frames` 462. The human: the meter stayed down but **flickered back up** between resets. `coop_result_check` valid after the merge; `coop_achievements` ran with no error. The Tour moved to `SongSelect`, round 1, song index 1. **Open questions 16 and 17 answered: yes.**
+- **Score:** the Tour added 235,417 (the merged band score), then C7 cut `TotalScore` to 117,708. The results screen showed PERFORMANCE +235,417, TOTAL 117,708 and **PREVIOUS 18,446,744,073,709,433,907**: total − performance below zero, wrapped as a 64-bit unsigned number (2^64 − 117,709). Nothing was really added; it is only the screen's sum. **Open question 4 answered:** the Tour adds the result's player score, which the merge sets.
+- **Gig 2 (Parklife), whole band out:** Porpus out at 14:55:25, Guest at 14:55:26 (`coop_band_failed`, the original ran for Guest). The song **played on**; the human quit from the pause menu at 14:55:37, and the Tour went to `Fail` and ended. At song end `_playerFailCount` was 1 and `_isTourFailingOut` false: the game had seen one fail out of two controllers, because C4 skipped its handler for the first player.
+- **Challenges:** moved (corner at (40, −40), size 300×775, scale 0.85), readable, but the cards showed middle-left: they seem centred in the tall panel.
+
+**0.3.6:**
+1. **Meter flicker:** `[Coop] OutMeterNoGain` (default true) also sets the out player's `HealthBar._HasFailed_k__BackingField` and `_bandFailed` (the Quickplay band-failed flag). The idea: the game's gain check (`CanGainHealth`, body not visible) refuses health for a failed bar. The per-frame reset stays as a backstop.
+2. **Score:** the merge now puts band score ÷ players into the result, so the Tour adds the divided score itself and the results screen's sums add up. The postfix only divides if no merge happened.
+3. **Whole-band fail:** when the last player goes out, C4 replays the game's fail handler for each earlier out player, then runs it for the last. If the Tour still isn't failing out, its postfix calls `CheckBandFailed()`, then `FailOutTourAsync()`. Logged as `coop_band_failed` and `coop_band_fail_out`.
+4. **Challenges position:** if the panel has a `LayoutGroup`, set its child alignment to upper left. The panel's components and children are logged either way.
+
+**Open questions for the 0.3.6 test:**
+19. Does setting the failed flags stop the refill? (`meter_clamp_frames` near 0 and no visible flicker.) Does `_bandFailed` on one player's bar have side effects (band fail visuals, the song ending, star power)?
+20. Does the whole band going out fail the Tour at once? Which step did it (`coop_band_failed.tour_failing_out_after_replay`, `coop_band_fail_out.action`)?
+21. Does the results screen show PERFORMANCE = band ÷ players and a correct PREVIOUS? Does currency change with the divided score?
+22. Does the challenges panel have a `LayoutGroup`, and are the cards now at the top left? If not, `coop_challenges_moved.layout` shows the children.
+
 **Open questions for the 2-player test** (static analysis can't answer these; 1–9 from steps 1–3):
 1. Does skipping `OnPlayerFailed`/`OnPlayerRecovered` for a player who is out break anything: fail visuals on that highway, star power, or the fail-out when the whole band fails? (0.3.1: the gig went on and the meter refilled; see step 4.)
 2. Does the Tour push its part and difficulty to every player, or only slot 0? (`coop_spawn_prepared` logs before/after per player.)
 3. **Answered (step 4):** each engine uses its own profile part and chart. Still open: does player 2 get a chart if the song lacks their part?
-4. Is the score the Tour adds for a 2-player gig the band score, or player 1's? (`coop_score_applied`: `added_by_game` vs `coop_song_end.band_score`.) If it's player 1's only, dividing it is wrong and the rule needs changing.
+4. **Answered (step 9):** the Tour adds the merged result's player score (the band score, now ÷ players). Was: is the score the Tour adds for a 2-player gig the band score, or player 1's? (`coop_score_applied`: `added_by_game` vs `coop_song_end.band_score`.) If it's player 1's only, dividing it is wrong and the rule needs changing.
 5. Does anything else remove players 2–4 between gigs (e.g. `CampaignMenuManager.OnEnable`, the shop, the results screen)? A guest was once removed after Quickplay with no known cause.
 6. Which part does a Guest profile on a gamepad get by default, and can it be changed before the Tour?
 7. Are Tour consumables, inspirations and crowd desires applied per player or to player 1 only? (Actors run per engine, BAND_MODEL §4.)
