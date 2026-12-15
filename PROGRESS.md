@@ -5,7 +5,7 @@
 | Phase | Status |
 |---|---|
 | 0. Recon | Done. See [RECON.md](RECON.md) |
-| 1. Map Tour Mode at runtime | **In progress.** Logger plugin written; waiting for the human to build it and send logs |
+| 1. Map Tour Mode at runtime | **In progress.** Logger 0.1.1 works on the native Linux build; first [TOUR_MODEL.md](TOUR_MODEL.md) written from real logs. Waiting for a longer run and the second-controller test |
 | 2. Map local band play | Not started |
 | 3. MVP co-op gigs | Not started |
 | 4. Co-op Tour flow | Not started |
@@ -76,8 +76,30 @@ The scripts were tested here against a synthetic fake game folder and synthetic 
   - If it still crashes, the last `trace` line in the JSON log shows which hook was running. If no trace line appears, any detour may be crashing on Linux; turn hooks off one at a time with the `[Hooks]` switches.
 - 0.1.1 isn't compiled by the agent; the human builds it.
 
+### Step 3: first full logs and TOUR_MODEL.md (2026-12-15)
+
+- **0.1.1 works.** A new Tour started and one gig was played to the end, with every hook firing and no crash. This confirms the `Tour.Initialize` hook caused the 0.1.0 crash. After that, a 2-player Quickplay song (PS3 GH guitar + PDP Jaguar, both working natively) was logged.
+- [TOUR_MODEL.md](TOUR_MODEL.md) holds the state model and lifecycle so far, with each point marked seen, static, inferred or open.
+- **RECON open questions answered by the logs** (numbers as in RECON.md §9):
+  - **2:** `PLAYER_SLOTS = 4`, `ActivePlayerCount = 1` on the Tour timeline.
+  - **3:** `_currentInstrument = FiveFretGuitar`, `Difficulty = Hard`; states `SongSelect → Lounge → PostSong → SongSelect`.
+  - **5:** `Type = Campaign`, `Mode = Standard`, `Venue = Skatepark`, `GlobalModifiers = None`, `IsCampaignMode = true`.
+  - **6 (partly):** 1 band engine for 1 player, 2 for 2. Whether actors are per engine is still open.
+  - **7 (inconclusive):** `_performanceServerJson` was null in Tour and Quickplay, but the game wasn't logged in.
+  - **8:** a 2-player Quickplay has 2 controllers, 2 player-index entries and 2 engines.
+  - **10:** two guitars join as separate players (native Linux, not Proton).
+- **Still open:**
+  - **1:** second controller on the Tour screen; not tried yet.
+  - **4:** which screen appears after a gig.
+  - **9:** what "Signature Sound" refers to in code.
+  - Plus the new open items in TOUR_MODEL.md §2–4.
+- **Game crashes on quit:** after `Shutting down...`, the game aborts (`SIGABRT`, `terminate called after throwing an instance of 'il2cpp::vm::Thread::NativeThreadAbortException'`). It happens after the autosave and isn't known to lose progress. Unknown whether it happens without BepInEx (could be BepInEx's managed threads at IL2CPP shutdown). **Open question for the human:** quit once with `doorstop_config.ini` `enabled = false` (or without the launch option) and see whether the vanilla game logs the same.
+- **Online calls in a Tour gig:** the game tried to send gameplay analytics (`accepted=0, rejected=1`). This was rejected because the game wasn't logged in. Phase 3's upload block must also cover analytics, not only the leaderboard stream.
+
 ## Decisions and notes
 
+- **Target the native Linux build** (2026-12-15). Guitars work there without Proton passthrough. BepInEx needs `[Logging] UnityLogListening = false` (see README). The plugin code stays platform-neutral, so the Windows build can be supported later.
+- **Hook signature rule** (2026-12-15, after the `Tour.Initialize` crash): only hook methods whose parameters and return value are object references, primitives or enums; check `CallerCount` for shared native bodies. Recorded in HOOKS.md.
 - **Plugin references come from the game folder.** No NuGet BepInEx packages; `GameDir` comes from `GAME_DIR` or `-p:GameDir=`.
 - **Phase 1 hooks only use synchronous `void` methods.** No `async`/`UniTask` methods, and no struct-returning methods, to avoid Il2CppInterop detour problems.
 - **Tour = `Campaign`.** All Tour code uses the Campaign names (`CampaignState`, `Tour`, `TourTimelineMenu`). The docs use "Tour" for the feature and the code names for hooks.

@@ -102,6 +102,7 @@ PLAN.md        project brief and phase plan
 PROGRESS.md    phase status, decisions, answered questions
 HOOKS.md       every patched method
 RECON.md       Phase 0 findings
+TOUR_MODEL.md  Tour state model and run lifecycle (Phase 1, from real logs)
 tools/         build, deploy and recon scripts (Linux now; Windows equivalents later)
 src/           the plugin
 ```
