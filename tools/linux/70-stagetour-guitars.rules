@@ -8,5 +8,9 @@
 
 # Any device from vendor 12BA (Sony/RedOctane PS3 instruments, incl. Guitar Hero 3 PS3 dongle 12BA:0100)
 KERNEL=="hidraw*", KERNELS=="*:12BA:*.*", TAG+="uaccess"
+# The kernel "sony" driver claims 12BA dongles, and on Bazzite the uaccess ACL did not stick
+# (tested 2026-12-15). Fallback: give the "input" group access, with := so later rules can't override.
+# Your user must be in the input group (check with: id -nG).
+KERNEL=="hidraw*", ATTRS{idVendor}=="12ba", MODE:="0660", GROUP:="input"
 # PDP Rock Band 4 PS4 guitar (Fender Jaguar), USB or Bluetooth
 KERNEL=="hidraw*", KERNELS=="*:0E6F:0173.*", TAG+="uaccess"
