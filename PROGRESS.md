@@ -181,8 +181,9 @@ The scripts were tested here against a synthetic fake game folder and synthetic 
   - Approach A: let joined players into the Tour's own gig launch.
   - Every player plays at the Tour's difficulty.
   - Quickplay fail rules: the band can save a failed player, and the run is lost only when the whole band fails.
-  - The co-op score into the Tour is scaled down so co-op isn't overpowered.
-  - Still open: how each player's instrument part is chosen.
+  - The score into the Tour is the band score ÷ number of players (config option).
+  - Parts are picked per player in the Tour's song picker ("Player 1's part", "Player 2's part", ...).
+    - Planned: the Phase 3 MVP keeps players 2–4 on their profile's part; the per-player picker comes in Phase 4.
 
 - **Target the native Linux build** (2026-12-15). Guitars work there without Proton passthrough. BepInEx needs `[Logging] UnityLogListening = false` (see README). The plugin code stays platform-neutral, so the Windows build can be supported later.
 - **Hook signature rule** (2026-12-15, after the `Tour.Initialize` crash): only hook methods whose parameters and return value are object references, primitives or enums; check `CallerCount` for shared native bodies. Recorded in HOOKS.md.

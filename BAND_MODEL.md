@@ -154,6 +154,10 @@ Why not:
 ### Decided by the human (2026-12-15)
 
 1. **Approach A.**
-2. **Difficulty: every player plays at the Tour's difficulty.** How each player's *instrument part* is chosen is still to be settled (asked separately).
+2. **Difficulty: every player plays at the Tour's difficulty.**
+   **Parts: picked one player at a time in the Tour's song picker.** The picker asks for "Player 1's part", then "Player 2's part", and so on.
+   Planned split, to confirm:
+   - Phase 3 MVP: players 2–4 keep the part already on their profile.
+   - Phase 4 (co-op Tour flow): the per-player picker.
 3. **Fail rule: Quickplay band rules.** A failed player can be saved by the band. The gig, and so the run, is lost only when the whole band fails.
-4. **Score: scaled down, so co-op isn't overpowered.** The exact scaling is a Phase 3 design item. Proposal: the band score divided by the number of players, as a config option.
+4. **Score: band score ÷ number of players** goes into the Tour, as a config option.
