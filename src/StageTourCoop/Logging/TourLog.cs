@@ -46,6 +46,23 @@ internal static class TourLog
         }
     }
 
+    public static bool TraceEnabled { get; set; } = true;
+
+    /// <summary>
+    /// Crash breadcrumb: one short line in the JSON file (flushed immediately) when a hook is entered,
+    /// before any game state is read. Not sent to the BepInEx log, to keep it readable.
+    /// </summary>
+    public static void Trace(string hook)
+    {
+        if (!TraceEnabled) return;
+        try
+        {
+            string line = $"{{\"time\":\"{DateTime.Now:HH:mm:ss.fff}\",\"trace\":\"{hook}\"}}";
+            lock (Lock) _file?.WriteLine(line);
+        }
+        catch { /* never break the game */ }
+    }
+
     public static void Event(string name, Dictionary<string, object> data)
     {
         try

@@ -18,6 +18,7 @@ public class Plugin : BasePlugin
     internal static ConfigEntry<bool> TourLoggerEnabled;
     internal static ConfigEntry<bool> WriteJsonFile;
     internal static ConfigEntry<bool> LogStateToConsole;
+    internal static ConfigEntry<bool> TraceHooks;
 
     private Harmony _harmony;
 
@@ -34,6 +35,9 @@ public class Plugin : BasePlugin
         LogStateToConsole = Config.Bind("Logging", "LogStateToBepInExLog", true,
             "Write the full state dump of each event to the BepInEx log (LogOutput.log), not just the event name.");
 
+        TraceHooks = Config.Bind("Logging", "TraceHooks", true,
+            "Write a short line to the JSON log file each time a hook is entered, before any game state is read. Helps locate native crashes.");
+
         Log.LogInfo($"{PluginInfo.NAME} {PluginInfo.VERSION} loading");
         if (!Enabled.Value)
         {
@@ -46,9 +50,20 @@ public class Plugin : BasePlugin
         if (TourLoggerEnabled.Value)
         {
             TourLog.Open(WriteJsonFile.Value, LogStateToConsole.Value);
-            int ok = 0, failed = 0;
+            TourLog.TraceEnabled = TraceHooks.Value;
+            int ok = 0, failed = 0, skipped = 0;
             foreach (var patch in TourLoggerPatches.All)
             {
+                // One switch per hook, so a hook that crashes the game can be turned off without a rebuild.
+                var on = Config.Bind("Hooks", patch.Name, true,
+                    "Apply this Tour logger hook. See HOOKS.md for what it does.");
+                if (!on.Value)
+                {
+                    skipped++;
+                    Log.LogInfo($"Hook {patch.Name} is off in config.");
+                    continue;
+                }
+
                 // Patch each hook on its own so one missing method (after a game update)
                 // disables only that hook, not the whole plugin.
                 try
@@ -62,8 +77,8 @@ public class Plugin : BasePlugin
                     Log.LogError($"Hook {patch.Name} failed to apply and is disabled: {e.GetType().Name}: {e.Message}");
                 }
             }
-            Log.LogInfo($"Tour logger: {ok} hooks applied, {failed} failed.");
-            TourLog.Event("plugin_loaded", new() { ["hooks_ok"] = ok, ["hooks_failed"] = failed, ["version"] = PluginInfo.VERSION });
+            Log.LogInfo($"Tour logger: {ok} hooks applied, {failed} failed, {skipped} off in config.");
+            TourLog.Event("plugin_loaded", new() { ["hooks_ok"] = ok, ["hooks_failed"] = failed, ["hooks_off"] = skipped, ["version"] = PluginInfo.VERSION });
         }
         else
         {

@@ -23,7 +23,6 @@ internal static class TourLoggerPatches
     /// <summary>Applied one by one by <see cref="Plugin"/>, so a single broken hook is skipped.</summary>
     public static readonly Type[] All =
     {
-        typeof(Tour_Initialize),
         typeof(Tour_SetCurrentSong),
         typeof(Tour_SetCurrentInstrument),
         typeof(Tour_NextGameState),
@@ -38,8 +37,38 @@ internal static class TourLoggerPatches
 
     private static void Guard(string name, Action body)
     {
+        // The trace line is flushed to disk before any game state is read. If the game crashes
+        // natively, the last trace line shows whether the hook was entered at all.
+        TourLog.Trace(name);
         try { body(); }
         catch (Exception e) { Plugin.Logger.LogWarning($"[tour] hook {name} threw {e.GetType().Name}: {e.Message}"); }
+    }
+
+    private static IntPtr _lastTourPtr;
+    private static object _lastSeed;
+
+    /// <summary>
+    /// Emits run_start the first time a hook sees a new Tour (new object or new seed).
+    /// Replaces a hook on Tour.Initialize, which takes a non-blittable struct by ref (see HOOKS.md).
+    /// </summary>
+    private static void NoteRun(CampaignTour t, string seenBy)
+    {
+        try
+        {
+            if (t == null) return;
+            var ptr = t.Pointer;
+            var seed = StateDump.S(() => t._startingSeed);
+            if (ptr == _lastTourPtr && Equals(seed, _lastSeed)) return;
+            _lastTourPtr = ptr;
+            _lastSeed = seed;
+            TourLog.Event("run_start", new()
+            {
+                ["detected_by"] = seenBy,
+                ["tour"] = StateDump.Tour(t),
+                ["players"] = StateDump.Players(),
+            });
+        }
+        catch (Exception e) { Plugin.Logger.LogWarning($"[tour] run_start detection threw {e.GetType().Name}: {e.Message}"); }
     }
 
     private static Dictionary<string, object> WithTour(Dictionary<string, object> d = null)
@@ -51,28 +80,19 @@ internal static class TourLoggerPatches
 
     // ------------------------------------------------------------ Tour run lifecycle
 
-    /// <summary>Run start: a new Tour is initialised from TourParameters (seed, difficulty, starting power).</summary>
-    [HarmonyPatch(typeof(CampaignTour), nameof(CampaignTour.Initialize))]
-    internal static class Tour_Initialize
-    {
-        private static void Postfix(CampaignTour __instance) => Guard("Tour.Initialize", () =>
-            TourLog.Event("run_start", new()
-            {
-                ["tour"] = StateDump.Tour(__instance),
-                ["players"] = StateDump.Players(),
-            }));
-    }
-
     /// <summary>Node/song picked: the Tour stores the song, its crowd desires and boss mod.</summary>
     [HarmonyPatch(typeof(CampaignTour), nameof(CampaignTour.SetCurrentSong))]
     internal static class Tour_SetCurrentSong
     {
         private static void Postfix(CampaignTour __instance, SongEntry song) => Guard("Tour.SetCurrentSong", () =>
+        {
+            NoteRun(__instance, "Tour.SetCurrentSong");
             TourLog.Event("song_selected", new()
             {
                 ["song"] = StateDump.Song(song),
                 ["tour"] = StateDump.Tour(__instance),
-            }));
+            });
+        });
     }
 
     /// <summary>Instrument picked for the gig (Tour stores a single instrument).</summary>
@@ -98,12 +118,15 @@ internal static class TourLoggerPatches
         }
 
         private static void Postfix(CampaignTour __instance, TourGameState __state) => Guard("Tour.NextGameState", () =>
+        {
+            NoteRun(__instance, "Tour.NextGameState");
             TourLog.Event("tour_state_changed", new()
             {
                 ["from"] = __state.ToString(),
                 ["to"] = StateDump.S(() => __instance.GameState),
                 ["tour"] = StateDump.Tour(__instance),
-            }));
+            });
+        });
     }
 
     /// <summary>Gig result handed back to the Tour.</summary>
@@ -138,7 +161,10 @@ internal static class TourLoggerPatches
     internal static class TourTimelineMenu_StartSong
     {
         private static void Prefix() => Guard("TourTimelineMenu.StartSong", () =>
-            TourLog.Event("gig_launch_requested", WithTour(new() { ["players"] = StateDump.Players() })));
+        {
+            NoteRun(GlobalVariables.Tour, "TourTimelineMenu.StartSong");
+            TourLog.Event("gig_launch_requested", WithTour(new() { ["players"] = StateDump.Players() }));
+        });
     }
 
     /// <summary>Static launch helper; logged lightly to see whether and when it runs.</summary>

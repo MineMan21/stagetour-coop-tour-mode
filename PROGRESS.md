@@ -56,11 +56,25 @@ The scripts were tested here against a synthetic fake game folder and synthetic 
 
 - `src/StageTourCoop/` is a BepInEx 6 IL2CPP plugin targeting `net6.0`. It references `BepInEx/core` and every `BepInEx/interop/*.dll` **directly from the game folder**, so no BepInEx NuGet feed is needed and the versions always match the install. The StageTourRemapper csproj wasn't available (codeberg is blocked from the agent's session); the project follows the standard BepInEx 6 IL2CPP layout.
 - `tools/build.sh` and `tools/deploy.sh` build the plugin and copy it to `BepInEx/plugins/StageTourCoop/`.
-- 11 read-only hooks, listed in [HOOKS.md](HOOKS.md). Each is applied on its own, so a missing method disables only that hook.
+- 0.1.0 had 11 read-only hooks; 0.1.1 has 10, listed in [HOOKS.md](HOOKS.md). Each is applied on its own, so a missing method disables only that hook.
 - Output: `[tour] {...}` lines in `LogOutput.log`, plus `BepInEx/StageTourCoop/logs/tour-<timestamp>.jsonl`.
-- Config (`BepInEx/config/stagetour.coop.tourmode.cfg`): `[General] Enabled`, `[Logging] TourLogger`, `WriteJsonFile`, `LogStateToBepInExLog`.
-- **Not compiled by the agent:** the cloud session has neither the game's DLLs nor the .NET SDK. The first build happens on the game machine, so expect a round of compile fixes.
+- Config (`BepInEx/config/stagetour.coop.tourmode.cfg`): `[General] Enabled`, `[Logging] TourLogger`, `WriteJsonFile`, `LogStateToBepInExLog`, `TraceHooks` (0.1.1), and `[Hooks]` switches (0.1.1).
+- **Not compiled by the agent:** the cloud session has neither the game's DLLs nor the .NET SDK. 0.1.0 built cleanly on the game machine on the first try.
 - `TOUR_MODEL.md` will be written from the logs once they come back.
+
+### Step 2: first in-game test on native Linux, and the 0.1.1 fix (2026-12-15)
+
+- **0.1.0 result:** the plugin loaded and all 11 hooks applied. Starting a new Tour (difficulty and act chosen, then start) **crashed the game natively**. `Player.log` ends at `Starting the CampaignState.NewTourRoutine`, the console shows the game's crash reporter (`[sentry] crash has been captured`), and the JSON log has nothing after `plugin_loaded`.
+- **Cause (likely, not confirmed):** hook #1, the `Tour.Initialize(ref TourParameters)` postfix. `TourParameters` is a non-blittable struct passed by ref, which is exactly the kind of signature HOOKS.md already avoids for `EnqueueGameplayScene`. I missed it when writing the hooks. `NewTourRoutine` calls `Tour.Initialize`, and the postfix never ran, so the crash came from the detour itself or from the original call through it.
+- **0.1.1 changes:**
+  - Removed the `Tour.Initialize` hook. `run_start` is now emitted lazily by the first Tour hook that sees a new Tour.
+  - Added `[Logging] TraceHooks`: a flushed trace line in the JSON log on every hook entry.
+  - Added `[Hooks] <name>` switches, so a hook can be turned off without a rebuild.
+  - Wrote a hook-signature rule into HOOKS.md.
+- **How to read the next test:**
+  - If a Tour starts fine, the Initialize hook was the cause.
+  - If it still crashes, the last `trace` line in the JSON log shows which hook was running. If no trace line appears, any detour may be crashing on Linux; turn hooks off one at a time with the `[Hooks]` switches.
+- 0.1.1 isn't compiled by the agent; the human builds it.
 
 ## Decisions and notes
 
