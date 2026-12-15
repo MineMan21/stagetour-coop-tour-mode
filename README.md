@@ -6,9 +6,22 @@ Adds 2 to 4 player **local** co-op (one PC, one controller or instrument per pla
 
 ## Requirements
 
-- Stage Tour (Windows build; on Linux, run it through Proton)
-- BepInEx 6 bleeding edge **be.793** for Unity IL2CPP x64, with `BepInEx/interop/` already generated (start the game once with BepInEx installed)
-- On Linux under Proton, set the launch option `WINEDLLOVERRIDES="winhttp=n,b" %command%`
+- Stage Tour. On Linux, the **native Linux build** is recommended: guitars work there without Proton passthrough. The Windows build also works (natively, or through Proton).
+- BepInEx 6 bleeding edge **be.793** for Unity IL2CPP x64 (`linux-x64` or `win-x64` to match the game build), with `BepInEx/interop/` already generated (start the game once with BepInEx installed)
+
+### Native Linux build (Steam)
+
+1. Stage Tour → Properties → Compatibility: force **Steam Linux Runtime**, so Steam downloads the Linux build.
+2. Unzip `BepInEx-Unity.IL2CPP-linux-x64-6.0.0-be.793+*.zip` into the game folder, then `chmod +x run_bepinex.sh`.
+3. Launch options: `./run_bepinex.sh %command%`
+4. **Required workaround:** in `BepInEx/config/BepInEx.cfg`, under `[Logging]`, set `UnityLogListening = false`. Without it the game crashes right after the `Class::Init signatures have been exhausted` warning (known upstream issue, BepInEx/BepInEx#474). The config file only appears after the first launch, so this first launch crashes.
+5. Keep Steam Input disabled for the game, and install the udev rule in `tools/linux/` so the game can read the guitars' raw HID devices.
+
+To see crash output, append `> ~/stagetour-console.log 2>&1` to the launch options.
+
+### Windows build under Proton
+
+Launch option: `WINEDLLOVERRIDES="winhttp=n,b" %command%`. For guitars, see the troubleshooting section below.
 
 ## Phase 0: recon tooling (Linux)
 
@@ -65,6 +78,9 @@ After the first run, edit `BepInEx/config/stagetour.coop.tourmode.cfg`:
 | Logging | LogStateToBepInExLog | true | Write full state dumps to `LogOutput.log` (otherwise only event names) |
 
 ## Troubleshooting: guitars show up as gamepads (Linux, Proton)
+
+This only applies to the Windows build under Proton. Under Proton the PS3 dongle was unreliable (it stopped working after a reboot), and the Bluetooth Jaguar only worked for about one launch after each re-pair. The native Linux build avoids all of this.
+
 
 PS3, Wii and PS4/PS5 instruments are HID devices. Proton hides their identity unless it passes them through raw:
 
