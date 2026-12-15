@@ -7,7 +7,7 @@
 | 0. Recon | Done. See [RECON.md](RECON.md) |
 | 1. Map Tour Mode at runtime | Done, signed off 2026-12-15. Logger 0.1.1 works on the native Linux build. [TOUR_MODEL.md](TOUR_MODEL.md) is built from three real sessions: 4 gigs, the shop, a boss, a venue change, a run lost to a fail, and the single-player enforcement |
 | 2. Map local band play | Done, reviewed 2026-12-15. [BAND_MODEL.md](BAND_MODEL.md). The human chose approach A (decisions below) |
-| 3. MVP co-op gigs | In progress. 0.3.1 (with the xref dump off): the first real 2-player Tour gig ran. 0.3.2 fixes the four issues from that test (step 4); waiting for its test |
+| 3. MVP co-op gigs | In progress. 0.3.1 (with the xref dump off): the first real 2-player Tour gig ran. 0.3.2 fixes the four issues from that test (step 4). Its main-menu Tour entry hook (C10) crashes the game (step 5); C10 is off for testing |
 | 4. Co-op Tour flow | Not started |
 | 5. Balance and polish | Not started |
 
@@ -234,6 +234,17 @@ The scripts were tested here against a synthetic fake game folder and synthetic 
 12. Is `IsInSingleMode()` the check that blocks the main-menu Tour entry? (`coop_tour_entry`: `single_mode` false and `changed` true when 2 players enter.) If the event never shows, or the Tour still refuses, the block is elsewhere.
 13. Is the 2-player result invalid because of the player count, and does the merge make it valid? (`coop_result_check`: `valid_before`, `changed`, `valid_after`.) Does the Tour then award the gig and move on?
 14. Is there one challenges panel, or one per highway? If there are several, 0.3.2 stacks them in the corner. Does the panel look right after the move (size, scale)?
+
+### Step 5: 0.3.2 crashes when entering Tour mode with 2 players (2026-12-15)
+
+- Session `tour-20261215-141033.jsonl`: all 25 logger and 11 co-op hooks applied. Two guitars joined in the main menu (player 1 Porpus, player 2 Guest).
+- Entering Tour mode called `MainMenu.IsInSingleMode()` once. It returned **false** with 2 players, and C10 changed it to true (`coop_tour_entry`: `single_mode` false, `changed` true). So `IsInSingleMode()` *is* the check behind the main-menu refusal (open question 12, first half).
+- Right after, the game crashed natively (Sentry "crash has been captured"). No managed exception in Player.log, no scene load, no further hook trace. The code after the check apparently isn't built for more than one player when the check passes. Static analysis can't see what it does (the interop has signatures only; `ShowCampaignSubMenu` and `EnterCampaign` both have dialog closures).
+- In 0.3.1 the same entry showed the "single player only" dialog and then removed player 2 through `PlayerContainer.RemoveLocalPlayer` 35 s later.
+- **Decision until this is understood:** set `[Hooks] Coop_TourEntry = false`. Players 2–4 join on the Tour timeline (C1 keeps them), as in 0.3.1. The real need behind this request is that players who join in the Tour can't pick their part (Guests default to lead guitar); the per-player part picker (planned for Phase 4) solves that without the main-menu path.
+- Next code version: C10 off by default, or replaced.
+
+**Open question 15:** what was on screen just before the crash (did the Tour sub-menu with the Tour types appear; was a button pressed)?
 
 **Open questions for the 2-player test** (static analysis can't answer these; 1–9 from steps 1–3):
 1. Does skipping `OnPlayerFailed`/`OnPlayerRecovered` for a player who is out break anything: fail visuals on that highway, star power, or the fail-out when the whole band fails? (0.3.1: the gig went on and the meter refilled; see step 4.)

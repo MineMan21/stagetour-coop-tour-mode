@@ -89,7 +89,7 @@ After the first run, edit `BepInEx/config/stagetour.coop.tourmode.cfg`:
 
 1. **Keep the game offline** (not logged in; "Authorization failed" is fine). Co-op switches itself off while the game is logged in, so co-op scores can never reach a leaderboard.
 2. Start or continue a Tour with player 1 as usual.
-3. Join extra guitars or gamepads in the main menu or on the Tour timeline (up to 4 players). If the "single player only" message still pops up, just dismiss it: the player stays joined.
+3. Join extra guitars or gamepads **on the Tour timeline** (up to 4 players). Entering Tour mode from the main menu with 2+ players joined crashes with `[Hooks] Coop_TourEntry = true` (0.3.2), so set it to `false`. If the "single player only" message pops up, just dismiss it: the player stays joined.
 4. Pick the gig, the part and the act as usual. The part you pick in the Tour's song picker is **player 1's**. Players 2–4 play the part set in their own profile (MVP; the per-player picker comes in Phase 4).
 5. Everyone plays at the **Tour's difficulty**.
 6. Fail rule: a player whose meter hits zero is **out for the rest of the song** (their meter can't be refilled). The gig is lost only when every player is out.
@@ -104,7 +104,7 @@ Build and deploy 0.3.2 first (see above). Keep the game offline. Tick each line 
 
 **Joining**
 - [ ] Join a second guitar on the Tour timeline. No "single player only" dialog; the player stays joined.
-- [ ] Join both guitars in the main menu, then open Tour mode. It must open with both players joined (0.3.1 refused). If a dialog shows, dismiss it: player 2 must stay joined.
+- [ ] ~~Join both guitars in the main menu, then open Tour mode.~~ Crashes in 0.3.2 (PROGRESS Phase 3 step 5). Skip, with `[Hooks] Coop_TourEntry = false`.
 - [ ] The same with a gamepad as player 2 (**mixed devices: guitar + gamepad**).
 - [ ] Optional: a third player, then 4 if you have the devices.
 
