@@ -145,6 +145,18 @@ The scripts were tested here against a synthetic fake game folder and synthetic 
 - **Not compiled by the agent** (no SDK or game DLLs here). `ResultStats` is assumed to be in `RebirthCommon.Engine.Stats`, like `PlayerResultStats`. If the build fails on it, that's the first thing to check.
 - Next: the human builds, deploys and runs the Phase 2 test sessions (README), then sends the logs.
 
+### Step 2: first 0.2.0 run, crash at song end (2026-12-15)
+
+- Plugin 0.2.0 built cleanly. All 26 hooks applied (`tour-20261215-013601.jsonl`).
+- A 2-player Quickplay song was played to the end. Then the game froze and crashed (`[sentry] crash has been captured`).
+- **The last line in the JSON log is `{"trace":"GameplayManager.SaveReplayAndStats"}`, with no event after it.** So the crash happened inside hook #26: either in the generic reflection dump of `ResultStats` or in the detour itself.
+  - **[inferred]** The reflection dump is the likely cause. It calls every property getter on the interop wrapper. That includes wrappers for native struct, list or span fields, which can read invalid memory.
+  - Not confirmed which of the two it was.
+- **Workaround, no rebuild needed:** set `[Hooks] GameplayManager_SaveReplayAndStats = false`. Per-player results are already logged by `gameplay_song_end` (engine numbers per controller) and, in Tour, by `tour_song_finished`.
+  - If the game still crashes at song end with the hook off, the cause is elsewhere.
+  - If `ResultStats` is needed later, the dump will read only properties whose *declared* type is a primitive, enum or string, with a trace line per property.
+- What the run showed is recorded in BAND_MODEL.md (§1, §3, §5).
+
 ## Decisions and notes
 
 - **Target the native Linux build** (2026-12-15). Guitars work there without Proton passthrough. BepInEx needs `[Logging] UnityLogListening = false` (see README). The plugin code stays platform-neutral, so the Windows build can be supported later.

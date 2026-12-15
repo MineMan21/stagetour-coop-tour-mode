@@ -23,7 +23,16 @@ Tags, as in TOUR_MODEL.md:
      - `GameplayManager` during a song
 - Leave path **[static]**: `PlayerContainer.RemoveLocalPlayer(LocalPlayer)` → `InputManager.UnregisterPlayer(int)` → `OnPlayerRemoved`.
 - Profiles can be swapped whole (`PlayerContainer.SwapPlayerProfile`), or edited field by field (`Profile` setters). **[static]**
-- Whether the join layer behaves the same in Quickplay and Tour menus, and the exact order of these calls: **[open]**, see the 0.2.0 events `input_join_requested`, `input_player_registered`, `player_removed` and `input_player_unregistered`.
+- **Join order [seen]**, from a 2-player Quickplay (0.2.0):
+  1. `JoinPlayer(device)`
+  2. `RegisterPlayer(index, player, device)`, where the player is a fresh `Guest` profile. `ActivePlayerCount` was still 0 for the first player at that point.
+  3. For the first player only, `SwapPlayerProfile` replaced `Guest` with the saved profile (`Porpus`).
+
+  The second player stayed `Guest`. Slots are given in join order: whoever joins first gets the saved profile.
+- **Quickplay instrument and difficulty choices are written to the player's own `Profile` object**, without going through the hooked setters. **[seen]**
+  - `Porpus` went from FiveFretGuitar/Hard to FiveFretRhythm/Expert. The `profile_ptr` stayed the same and no `profile_changed` event fired.
+  - So the `Profile` setter hooks don't catch menu changes. They are probably inlined, or the menu writes the fields another way.
+- Leave path and the Tour join attempt: still **[open]**.
 
 ## 2. Song launch and the config object
 
@@ -46,6 +55,11 @@ Tags, as in TOUR_MODEL.md:
 - **The Tour is handed to every engine, not to the session.** **[static]** Its meters are built with it too:
   - `StarPowerProvider(..., ITour tour, ...)`
   - `HealthBar(bool isMultiplayer, Difficulty, ITour tour, ...)`
+- **[seen]** in a 2-player Quickplay, one player on FiveFretRhythm Expert and one on FiveFretGuitar Easy:
+  - Each controller's `Part` and `GetInstrumentSelection` matched that player's own profile.
+  - Each engine had its own note count (497 / 306), base score, accuracy and judgement score.
+  - The band totals (score 90498, stars 3.61, health 0.935, notes 758/803) are across both players.
+- **[seen]** Even in Quickplay, `Player.log` prints `Set current streak from tour. Value: 0` and `Set SP Bonus Stats ...` **once per player** during gameplay setup. So the Tour-specific setup runs per engine, not once per session.
 - `Band` (`GameplayManager._band`) collects the engines (`_engines`) and computes band totals: score, streak, stars, health, and `_playersFailing`. **[static]** In Phase 1 it held 1 engine in Tour and 2 in a 2-player Quickplay. **[seen]**
 - `HealthBar` takes `isMultiplayer`, so health and fail rules differ between solo and band. **[static]** What the difference is: **[open]**.
 

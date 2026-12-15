@@ -48,7 +48,7 @@ Same rules as Phase 1: read-only, applied one by one, each with its own `[Hooks]
 | 23 | same | `void OnPlayerRecovered(PlayerController controller)` | 2 | Postfix | `gameplay_player_recovered` | Per-player recovery (band save) |
 | 24 | same | `void FailOut(LocalPlayer localPlayer)` | 0 | Prefix | `gameplay_fail_out_player` | Fail-out of one local player |
 | 25 | same | `void FailOut()` | 3 | Prefix | `gameplay_fail_out` | Fail-out of the song/band |
-| 26 | same | `void SaveReplayAndStats(ResultStats resultStats)` | 1 | Prefix | `gameplay_result_stats` | The game's own song result with per-player stats. `ResultStats` couldn't be decompiled, so its properties are read by reflection on the interop wrapper, not by guessed names |
+| 26 | same | `void SaveReplayAndStats(ResultStats resultStats)` | 1 | Prefix | `gameplay_result_stats` — **crashed the game in 0.2.0, keep it off** (`[Hooks] GameplayManager_SaveReplayAndStats = false`), see PROGRESS Phase 2 step 2 | The game's own song result with per-player stats. `ResultStats` couldn't be decompiled, so its properties are read by reflection on the interop wrapper, not by guessed names |
 
 **Extra state read by 0.2.0** (no extra hooks; read inside #9, #10 and the hooks above):
 - `GameplayManager._gameplayParameters`: the launch config (type, mode, venue, song, speed, global modifiers). It has **no player list**; players come from `PlayerContainer`.
