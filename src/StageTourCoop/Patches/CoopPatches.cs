@@ -49,6 +49,10 @@ internal static class CoopPatches
         typeof(CoopExtras.Coop_ChallengesTopLeft),
         typeof(CoopExtras.Coop_Achievements),
         typeof(CoopExtras.Coop_MeterClamp),
+        typeof(CoopPartPicker.Coop_PartPickerOpen),
+        typeof(CoopPartPicker.Coop_PartPickerClick),
+        typeof(CoopPartPicker.Coop_PartPickerBack),
+        typeof(CoopPartPicker.Coop_PartPickerClose),
     };
 
     // ------------------------------------------------------------ state

@@ -30,6 +30,7 @@ public class Plugin : BasePlugin
     internal static ConfigEntry<float> CoopChallengesScale;
     internal static ConfigEntry<bool> CoopAchievements;
     internal static ConfigEntry<bool> CoopOutMeterNoGain;
+    internal static ConfigEntry<bool> CoopPartPicker;
 
     private Harmony _harmony;
 
@@ -68,6 +69,8 @@ public class Plugin : BasePlugin
             "Size of the challenges panel in co-op gigs (1 = the game's own size; 0.25 to 4).");
         CoopAchievements = Config.Bind("Coop", "Achievements", true,
             "Let the game process achievements after a co-op gig (with every player's stats). False skips achievements in co-op gigs.");
+        CoopPartPicker = Config.Bind("Coop", "PartPicker", true,
+            "With 2+ players, the Tour's part list asks for each player's part in turn (\"Player 1's part\", \"Player 2's part\", ...). False: players 2-4 play the part set in their profile.");
         CoopOutMeterNoGain = Config.Bind("Coop", "OutMeterNoGain", true,
             "For a player who is out, also set their meter's own 'failed' flags, so the game shouldn't refill it at all (0.3.6, untested). False keeps only the per-frame reset to zero, which can flicker.");
 

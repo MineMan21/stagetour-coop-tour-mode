@@ -108,6 +108,19 @@ These hooks **change game behaviour**. They're applied when `[Coop] Enabled = tr
 
 **Called, not hooked:** `PlayerContainer._players` (array slots written by C8), `PlayerContainer.RemoveLocalPlayer(LocalPlayer)`, `GameplayManager.CancelPerformanceServer(string)`, the `Profile.Instrument` and `Profile.Difficulty` setters, the `TourStats.TotalScore` setter, `TourSongResult.IsValid()`, the `ResultStats` / `PlayerResultStats` field wrappers (C7), `IEngineControl.GetConfig()` and the `HealthBar` health and failed-flag fields (C4), `GameplayManager.OnPlayerFailed(PlayerController)` (replayed from inside C4), `GameplayManager.CheckBandFailed()` and `GameplayManager.FailOutTourAsync()` (C4 postfix), `GameplayManager._playerFailCount` / `_isTourFailingOut` (read), Unity `RectTransform` properties, `LayoutGroup.childAlignment`, `LayoutRebuilder.MarkLayoutForRebuild`, and the `FlexLayout` style fields and `JustifyContent`/`AlignItems`/`AlignContent` setters (C11).
 
+## Phase 4: co-op Tour flow (behaviour-changing, plugin 0.4.0)
+
+`src/StageTourCoop/Patches/CoopPartPicker.cs`, listed in `CoopPatches.All` (one `[Hooks]` switch each). All four targets are new; all are on `SongSelectionSubMenu` (`RebirthClient.Campaign.TourTimeline.SongSelection`, RebirthClient.Scenes) and follow the signature rule (no struct parameters or returns).
+
+| # | Patch class | Method (interop signature) | Patch | Event(s) | What it does |
+|---|---|---|---|---|---|
+| P1 | `CoopPartPicker.Coop_PartPickerOpen` | `SongSelectionSubMenu.ShowInstrumentList(SongEntry song)` (CallerCount 1) | Postfix | `coop_part_picker_open` | The Tour's part list just opened. With 2+ players joined and co-op allowed, starts a pick round: the list title becomes "Player 1's part (name)" through `LocalizeText.SetTextDirectly` on `_titleLocalizeText`. Off with `[Coop] PartPicker = false` |
+| P2 | `CoopPartPicker.Coop_PartPickerClick` | `SongSelectionSubMenu.OnInstrumentClicked(Instrument instrument)` (CallerCount 1; `Instrument` is a byte enum) | Prefix, **skips the original** until the last player has picked | `coop_part_picked`, `coop_parts_picked` | The confirm of a part (BAND_MODEL §5: `OnInstrumentSelected` is only the highlight). Stores the part for the current player, moves the title to the next player and keeps the list open. On the last player's click it writes players 2–4's parts to their `Profile.Instrument` (C2 snapshots those and C3 restores them at spawn), restores the title, and confirms **player 1's** part: the original runs (re-called with player 1's part if the last click was a different one), so player 1's pick becomes the Tour's part |
+| P3 | `CoopPartPicker.Coop_PartPickerBack` | `SongSelectionSubMenu.ShowSongsList()` (CallerCount 1) | Prefix | `coop_part_picker_cancelled` | Back to the song list: cancels an open pick round |
+| P4 | `CoopPartPicker.Coop_PartPickerClose` | `SongSelectionSubMenu.OnDisable()` (CallerCount 0, Unity calls it) | Prefix | `coop_part_picker_cancelled` | The song picker closed: cancels an open pick round |
+
+**Called, not hooked (Phase 4):** `LocalizeText.SetTextDirectly(string)`, `LocalizeText.SetLocalizationKey(string)` and the `_localizationKey` field (title), `SongSelectionSubMenu.OnInstrumentClicked(Instrument)` (re-called by P2), `PlayerContainer.TryGetPlayer`, the `Profile.Instrument` setter.
+
 **Phase 2 research hooks:** rows 11–25 stay as optional logging (`[Logging] BandLogger`), **off by default since 0.3.3**: with them on, the game crashed at boot while loading profiles (`PlayerContainer.LoadRoutine`) in the 0.3.2 test, before any hook wrote its trace line. Turning off only the three `Profile_Set*` hooks didn't help; turning off the whole group did. Which row is at fault isn't known. Co-op doesn't depend on them. Phase 5 can drop them from the default install.
 
 **Off by default since 0.3.3:** C10 `Coop_TourEntry` (crashes, see its row). New config files get `false`; existing ones keep their value.

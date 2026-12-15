@@ -2,7 +2,7 @@
 
 Adds 2 to 4 player **local** co-op (one PC, one controller or instrument per player) to Stage Tour's Tour Mode by reusing the game's existing local band system. No online play. Co-op runs never submit to leaderboards.
 
-**Status:** Phase 3 (MVP co-op gigs, plugin 0.3.7) is done and signed off. Phase 4 (co-op Tour flow) is starting. The research loggers from Phases 1–2 are still included. See [PROGRESS.md](PROGRESS.md) and [PLAN.md](PLAN.md).
+**Status:** Phase 3 (MVP co-op gigs) is done and signed off. Phase 4 (co-op Tour flow), plugin 0.4.0: the per-player part picker, waiting for its first test. The research loggers from Phases 1–2 are still included. See [PROGRESS.md](PROGRESS.md) and [PLAN.md](PLAN.md).
 
 ## Requirements
 
@@ -85,15 +85,16 @@ After the first run, edit `BepInEx/config/stagetour.coop.tourmode.cfg`:
 | Coop | ChallengesOffsetX / ChallengesOffsetY | 40 / 40 | Distance of the challenges panel from the left and top edges of the screen |
 | Coop | ChallengesScale | 1 | Size of the challenges panel in co-op gigs (1 = the game's size) |
 | Coop | Achievements | true | Let achievements run after a co-op gig. False skips them in co-op gigs |
+| Coop | PartPicker | true | With 2+ players, the Tour's part list asks for each player's part in turn ("Player 1's part", "Player 2's part", ...). False: players 2–4 play their profile's part |
 | Coop | OutMeterNoGain | true | Also set an out player's meter to "failed" so it doesn't refill at all (works since 0.3.6). False keeps only the per-frame reset to zero, which flickers |
 | Hooks | `<PatchClassName>` | true | One switch per hook (e.g. `Tour_NextGameState`). Turn one off to rule it out after a crash; see HOOKS.md |
 
-## Playing Tour co-op (plugin 0.3.7, MVP)
+## Playing Tour co-op (plugin 0.4.0)
 
 1. **Keep the game offline** (not logged in; "Authorization failed" is fine). Co-op switches itself off while the game is logged in, so co-op scores can never reach a leaderboard.
 2. Start or continue a Tour with player 1 as usual.
 3. Join extra guitars or gamepads **on the Tour timeline** (up to 4 players). Entering Tour mode from the main menu with 2+ players joined crashes with `[Hooks] Coop_TourEntry = true` (0.3.2), so set it to `false`. If the "single player only" message pops up, just dismiss it: the player stays joined.
-4. Pick the gig, the part and the act as usual. The part you pick in the Tour's song picker is **player 1's**. Players 2–4 play the part set in their own profile (MVP; the per-player picker comes in Phase 4).
+4. Pick the gig as usual. The part list then asks for **"Player 1's part"**, then **"Player 2's part"**, and so on: anyone can press the buttons. Player 1's part is the Tour's part (crowd goals and the score base follow it). Going back to the song list starts the picks again. With `[Coop] PartPicker = false`, players 2–4 play the part set in their own profile.
 5. Everyone plays at the **Tour's difficulty**.
 6. Fail rule: a player whose meter hits zero is **out for the rest of the song** (their meter can't be refilled). When every player is out, the gig fails and the Tour ends, as in solo.
 7. The score the gig adds to the Tour is divided by the number of players (the results screen shows the divided score as PERFORMANCE).
@@ -101,7 +102,25 @@ After the first run, edit `BepInEx/config/stagetour.coop.tourmode.cfg`:
 
 If anything goes wrong at gig launch, the mod removes players 2–4 and the gig runs solo. The log line `coop_fallback_solo` says why. To turn co-op off, set `[Coop] Enabled = false`.
 
-### Phase 3 test checklist (plugin 0.3.7)
+### Phase 4 test checklist (plugin 0.4.0)
+
+Build and deploy 0.4.0 first (see above). Keep the game offline. Player 2 joins on the Tour timeline.
+
+**Part picker**
+- [ ] Pick a song with 2 players joined. The part list title says "Player 1's part". Pick a part: the title changes to "Player 2's part" and the list stays open.
+- [ ] Pick player 2's part. The picker closes and the Tour goes on as usual (Lounge / "Let's rock").
+- [ ] In the gig, each player has the part they picked (try different ones, e.g. player 1 rhythm, player 2 lead).
+- [ ] The crowd goals and the timeline show player 1's part.
+- [ ] Go back to the song list halfway through the picks, then pick a song again: it starts over at "Player 1's part".
+- [ ] With only player 1 joined, the part list works exactly as before (no "Player 1's part" title).
+
+**Joining and leaving between gigs**
+- [ ] Between two gigs, player 2 leaves (however the game lets a player drop out). The next gig runs solo without errors and the run goes on.
+- [ ] Player 2 joins again on the timeline. The next gig is co-op again.
+
+Send the same logs as before.
+
+### Phase 3 test checklist (plugin 0.3.7, done)
 
 Build and deploy 0.3.7 first (see above). Keep the game offline. Tick each line and note anything odd (what you saw, which player, roughly when).
 

@@ -324,6 +324,26 @@ Session `tour-20261215-152749.jsonl`. 23. **Answered: yes.** The challenges pane
 8. Does setting player 2's profile difficulty persist after the run? For Guests it shouldn't matter; for saved profiles it might.
 9. (0.3.1) Does hiding players 2–4 get the gig past `Awake`? Does anything set up in `Awake` between the check and `SpawnPlayers` (HUD panels, band size, Tour player) only know player 1?
 
+## Phase 4 log
+
+### Step 1: decisions and the per-player part picker, plugin 0.4.0 (2026-12-15)
+
+**Decisions (the human, 2026-12-15):**
+- **Part picker input:** anyone can press the buttons on each player's turn (no per-device filtering).
+- **Menu control:** player 2 can already navigate the Tour menus (timeline, song picker, shop). So "player 1 leads, others can also navigate" (PLAN Phase 4.1's default) is the game's own behaviour; no hook needed. A "player 1 only" option is not built.
+- **Voting (PLAN 4.2): skipped for now.**
+
+**0.4.0:** P1–P4 (`CoopPartPicker.cs`, HOOKS.md Phase 4). When the part list opens with 2+ players, its title says "Player 1's part (name)"; each confirm (`OnInstrumentClicked`) stores that player's part and moves on; the last confirm writes players 2–4's parts to their profiles and confirms player 1's part to the Tour. Back to the song list or closing the picker cancels the round.
+
+**Open questions for the 0.4.0 test:**
+24. Is `OnInstrumentClicked` really the confirm, and does skipping it keep the part list open and usable for the next player?
+25. Does `SetTextDirectly` change the list title, and does the localization put it back (`title_key`)?
+26. Does the list offer only parts player 1's device can play? (If so, player 2 with another device type can't pick theirs here.)
+27. If a song offers only one part, is the list skipped? (Then players 2–4 keep their profile parts.)
+28. How does a player leave between gigs, and does the run go on? Does the next co-op gig after a re-join work?
+
+Still to do in Phase 4: joining and leaving between gigs (PLAN 4.3, test first), showing the band on the Tour map (4.4), the README flow write-up (4.5).
+
 ## Decisions and notes
 
 - **Co-op design, Phase 2 review** (2026-12-15, the human):
