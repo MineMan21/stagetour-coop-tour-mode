@@ -5,7 +5,6 @@ using RebirthClient.Common;
 using RebirthClient.Gameplay;
 using RebirthClient.Gameplay.Controllers;
 using RebirthCommon.Engine;
-using RebirthCommon.Engine.Stats;
 using RebirthCommon.Info;
 using StageTourCoop.Logging;
 using GameInputManager = RebirthClient.Common.Input.InputManager;
@@ -44,11 +43,7 @@ internal static class BandLoggerPatches
         typeof(GameplayManager_OnPlayerRecovered),
         typeof(GameplayManager_FailOutPlayer),
         typeof(GameplayManager_FailOutBand),
-        typeof(GameplayManager_SaveReplayAndStats),
     };
-
-    /// <summary>Set from config: add an IL2CPP stack trace to profile_changed events.</summary>
-    internal static bool CaptureStacks = true;
 
     private static void Guard(string name, Action body)
     {
@@ -156,11 +151,6 @@ internal static class BandLoggerPatches
             ["slot"] = StateDump.S(() => StateDump.SlotOfProfile(profile)),
             ["context"] = Context(),
         };
-        if (CaptureStacks)
-        {
-            TourLog.Trace("profile_changed:stack");
-            data["stack"] = StateDump.Il2CppStack();
-        }
         TourLog.Event("profile_changed", data);
     }
 
@@ -286,21 +276,5 @@ internal static class BandLoggerPatches
     {
         private static void Prefix(GameplayManager __instance) => Guard("GameplayManager.FailOut()", () =>
             TourLog.Event("gameplay_fail_out", new() { ["gameplay"] = StateDump.Gameplay(__instance) }));
-    }
-
-    /// <summary>
-    /// The game's own result object at song end, with per-player stats. ResultStats couldn't be
-    /// decompiled, so its properties are read by reflection on the interop wrapper.
-    /// </summary>
-    [HarmonyPatch(typeof(GameplayManager), nameof(GameplayManager.SaveReplayAndStats))]
-    internal static class GameplayManager_SaveReplayAndStats
-    {
-        private static void Prefix(GameplayManager __instance, ResultStats resultStats) => Guard("GameplayManager.SaveReplayAndStats", () =>
-            TourLog.Event("gameplay_result_stats", new()
-            {
-                ["result_stats"] = StateDump.S(() => StateDump.Reflect(resultStats)),
-                ["is_campaign"] = StateDump.S(() => __instance.IsCampaignMode),
-                ["save_allowance"] = StateDump.S(() => __instance._band?.SaveAllowance),
-            }));
     }
 }

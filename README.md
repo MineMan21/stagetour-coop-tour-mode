@@ -78,7 +78,6 @@ After the first run, edit `BepInEx/config/stagetour.coop.tourmode.cfg`:
 | Logging | LogStateToBepInExLog | true | Write full state dumps to `LogOutput.log` (otherwise only event names) |
 | Logging | TraceHooks | true | Write a `{"trace": ...}` line to the JSON log when a hook is entered, before it reads game state (locates native crashes) |
 | Logging | BandLogger | true | Phase 2 research logger (read-only): join/leave, devices, per-player settings, band launch, fails, per-player results. Needs TourLogger |
-| Logging | ProfileChangeStacks | true | Add the game's stack trace to `profile_changed` events. Turn off if it crashes or stutters |
 | Hooks | `<PatchClassName>` | true | One switch per hook (e.g. `Tour_NextGameState`). Turn one off to rule it out after a crash; see HOOKS.md |
 
 ### Phase 2 test sessions (plugin 0.2.0)
@@ -89,7 +88,7 @@ Keep the game offline. Each session writes a new `BepInEx/StageTourCoop/logs/tou
 2. **Solo Tour gig.** Continue or start a Tour, pick a song and instrument, and play the gig to the end.
 3. **Join attempt in Tour.** On the Tour timeline, press a button on the second guitar once and dismiss the "single player only" message.
 
-Send the newest `tour-*.jsonl`, `BepInEx/LogOutput.log`, the game's `Player.log` and the console log. If the game crashes, the last `{"trace": ...}` line in the JSON log names the hook. Turn that hook off under `[Hooks]` and retry. If the last line is `profile_changed:stack`, set `ProfileChangeStacks = false` instead.
+Send the newest `tour-*.jsonl`, `BepInEx/LogOutput.log`, the game's `Player.log` and the console log. If the game crashes, the last `{"trace": ...}` line in the JSON log names the hook. Turn that hook off under `[Hooks]` and retry.
 
 ## Troubleshooting: guitars show up as gamepads (Linux, Proton)
 

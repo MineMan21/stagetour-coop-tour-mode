@@ -6,7 +6,7 @@
 |---|---|
 | 0. Recon | Done. See [RECON.md](RECON.md) |
 | 1. Map Tour Mode at runtime | Done, signed off 2026-12-15. Logger 0.1.1 works on the native Linux build. [TOUR_MODEL.md](TOUR_MODEL.md) is built from three real sessions: 4 gigs, the shop, a boss, a venue change, a run lost to a fail, and the single-player enforcement |
-| 2. Map local band play | **In progress** |
+| 2. Map local band play | **Done, waiting for review.** [BAND_MODEL.md](BAND_MODEL.md) recommends approach A. The human picks the approach and three design rules (§8) |
 | 3. MVP co-op gigs | Not started |
 | 4. Co-op Tour flow | Not started |
 | 5. Balance and polish | Not started |
@@ -157,6 +157,24 @@ The scripts were tested here against a synthetic fake game folder and synthetic 
   - If `ResultStats` is needed later, the dump will read only properties whose *declared* type is a primitive, enum or string, with a trace line per property.
 - What the run showed is recorded in BAND_MODEL.md (§1, §3, §5).
 
+### Step 3: full Phase 2 run and BAND_MODEL.md (2026-12-15)
+
+- Session `tour-20261215-014733.jsonl`, with hook #26 off:
+  - 2-player Quickplay with fails and a band save
+  - new solo Tour, lost on gig 1
+  - Tour join attempt
+- **No crash at song end in either mode**, so hook #26 caused the step 2 crash. The game still aborts on quit (the known quit crash).
+- Key results (BAND_MODEL.md):
+  - The Tour writes its instrument and difficulty straight into the player's profile at launch.
+  - In Tour, one player failing starts the fail-out at once. In Quickplay the band plays on even with both players failed.
+  - The Tour's song result is one `PlayerStats` that matches the band totals.
+  - The Tour join kick happens when the "single player only" dialog closes.
+- **Plugin 0.2.1** (not compiled by the agent; nothing new is hooked, so there's no need to rebuild before Phase 3):
+  - removes hook #26
+  - removes the IL2CPP stack-trace option (`ProfileChangeStacks`), which only printed its type name
+- **Phase 2 stops here for review.**
+- RECON question 4: `TourResultsScreen` is the likely post-gig screen (static only).
+
 ## Decisions and notes
 
 - **Target the native Linux build** (2026-12-15). Guitars work there without Proton passthrough. BepInEx needs `[Logging] UnityLogListening = false` (see README). The plugin code stays platform-neutral, so the Windows build can be supported later.
@@ -196,6 +214,12 @@ Hypothesis: something switches the guitar's Bluetooth report mode, and the guita
 The mod's work isn't blocked: gamepads are a supported Tour instrument (`CampaignType.Gamepad`), so Phase 1 and 2 testing can use two gamepads. Once the logger runs, its `device_layout` field shows which Input System layout the game assigned to each player's device.
 
 ## Needs human decision
+
+0. **Phase 2 review** (2026-12-15). Read [BAND_MODEL.md](BAND_MODEL.md) §8 and decide:
+   - the approach (A recommended)
+   - instrument and difficulty per player vs. Tour-forced
+   - fail rule: any player vs. whole band
+   - score into the Tour: band score vs. scaled
 
 1. **Approve the tool downloads** in `tools/phase0/01-get-tools.sh`:
    - Cpp2IL, newest release from github.com/SamboyCoding/Cpp2IL (Linux build). Set `CPP2IL_TAG` to pin a version.

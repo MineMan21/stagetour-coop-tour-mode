@@ -2,7 +2,16 @@
 
 Phase 2 deliverable: how local band play works, and where co-op can plug into a Tour gig.
 
-**Status: draft.** This version is built from the interop signatures only. The runtime sections are filled in from the plugin 0.2.0 logs (a 2-player Quickplay song and a solo Tour gig). Until then the recommendation at the end is provisional, and **the human picks the integration approach.**
+**Status: done, waiting for review. The human picks the integration approach (§8).**
+
+Sources:
+- The interop signatures.
+- Two plugin 0.2.0 sessions:
+  - `tour-20261215-013601.jsonl`: 2-player Quickplay. The game crashed at song end; see PROGRESS Phase 2 step 2.
+  - `tour-20261215-014733.jsonl`, which contains:
+    - a 2-player Quickplay with per-player fails and a band save
+    - a new solo Tour, lost on the first gig
+    - a second-guitar join attempt in Tour
 
 Tags, as in TOUR_MODEL.md:
 - **[seen]**: in a log
@@ -10,120 +19,134 @@ Tags, as in TOUR_MODEL.md:
 - **[inferred]**: reasoned from the above, not checked
 - **[open]**: not known yet
 
-## 1. Players and devices
+## 1. Player and device lifecycle
 
-- `PlayerContainer` (in `GlobalVariables.Players`) holds up to `PLAYER_SLOTS = 4` players. **[seen]** Each `LocalPlayer` has a `Profile` (name, instrument, difficulty, modifiers). **[static]**
-- Join path **[static]**:
-  1. `InputManager.JoinPlayer(InputDevice)` runs when an unassigned device presses a button.
-  2. `PlayerContainer.AddLocalPlayer(Profile, InputDevice)` adds the player.
-  3. `InputManager.RegisterPlayer(int, Player, InputDevice)` pairs the device with the slot.
-  4. `PlayerContainer` raises `OnPlayerAdded`. Screens that care subscribe to it:
-     - `DifficultySelect` in Quickplay
-     - `CampaignMenuManager` in Tour, which kicks the player (TOUR_MODEL §3)
-     - `GameplayManager` during a song
-- Leave path **[static]**: `PlayerContainer.RemoveLocalPlayer(LocalPlayer)` → `InputManager.UnregisterPlayer(int)` → `OnPlayerRemoved`.
-- Profiles can be swapped whole (`PlayerContainer.SwapPlayerProfile`), or edited field by field (`Profile` setters). **[static]**
-- **Join order [seen]**, from a 2-player Quickplay (0.2.0):
-  1. `JoinPlayer(device)`
-  2. `RegisterPlayer(index, player, device)`, where the player is a fresh `Guest` profile. `ActivePlayerCount` was still 0 for the first player at that point.
-  3. For the first player only, `SwapPlayerProfile` replaced `Guest` with the saved profile (`Porpus`).
+- `PlayerContainer` (`GlobalVariables.Players`) holds up to 4 players. **[seen]** Each `LocalPlayer` has its own `Profile` (name, instrument, difficulty, modifiers) and its own device.
+- **Join [seen]:**
+  1. `InputManager.JoinPlayer(device)` runs when an unassigned device presses a button.
+  2. `InputManager.RegisterPlayer(index, player, device)`, with a fresh `Guest` profile.
+  3. For the first player only, `PlayerContainer.SwapPlayerProfile` puts in the saved profile (`Porpus`).
 
-  The second player stayed `Guest`. Slots are given in join order: whoever joins first gets the saved profile.
-- **Quickplay instrument and difficulty choices are written to the player's own `Profile` object**, without going through the hooked setters. **[seen]**
-  - `Porpus` went from FiveFretGuitar/Hard to FiveFretRhythm/Expert. The `profile_ptr` stayed the same and no `profile_changed` event fired.
-  - So the `Profile` setter hooks don't catch menu changes. They are probably inlined, or the menu writes the fields another way.
-- Leave path and the Tour join attempt: still **[open]**.
+  Later players stay `Guest`. Slots go in join order, so whoever presses first gets the saved profile and slot 0. This happened in all sessions.
+- **Leave [seen]:** `PlayerContainer.RemoveLocalPlayer(player)`, then `InputManager.UnregisterPlayer(index)`.
+  - After the 2-player Quickplay, the guest was removed about 30 s after song end, before the Tour menus were opened. No `campaign_remove_new_player` event fired then.
+  - What removed them is **[open]**: the human dropping out, the results screen, or leaving Quickplay.
+- **Tour join attempt [seen]:**
+  1. `JoinPlayer` → `RegisterPlayer` (slot 1, `Guest`).
+  2. `CampaignMenuManager.RemoveNewPlayer` in the same millisecond, which shows the "single player only" dialog.
+  3. About 1 s later, when the dialog closed: `RemoveLocalPlayer` → `UnregisterPlayer`.
+
+  This confirms that the Tour lets the player in and then removes them when the dialog closes (TOUR_MODEL §3).
+- **Per-player settings live on each player's own `Profile` object.** **[seen]** Quickplay difficulty select writes the chosen instrument and difficulty into it (same `profile_ptr`, new values).
+- The `Profile` setter hooks almost never fire. Only one `profile_changed` event appeared, at startup, before anyone joined. Menu and Tour writes bypass them, most likely because the setters are inlined. **[inferred]**
 
 ## 2. Song launch and the config object
 
-- **Every launch goes through one config struct, `GameplayParameters`**: `Type`, `Mode`, `Venue`, `SongSelection`, `SpeedPercentage`, `GlobalModifiers`, `Song`. It's queued with `LoadingRoutineHelpers.EnqueueGameplayScene(routines, GameplayParameters)` and loaded by `LoadGameplayParametersRoutine`. **[static]**
-- **`GameplayParameters` has no player list.** **[static]** Which players play comes from `PlayerContainer` when `GameplayManager.SpawnPlayers()` runs. **[seen]** In Phase 1 the same `SpawnPlayers` made 1 controller in Tour and 2 in a 2-player Quickplay.
-- Launch points:
-  - Quickplay: `DifficultySelect.StartGame()`, once everyone is ready. **[static]** Event `band_launch_requested`.
-  - Tour: `TourTimelineMenu.StartSong()`. **[seen]** Event `gig_launch_requested`.
-- So the Tour's solo launch and the band launch differ only in `GameplayParameters.Type`/`Mode` and in how many players are in `PlayerContainer`. There's no separate "band launch" API to switch to. **[inferred]** The 0.2.0 log of `parameters` in both modes will confirm this.
+- **One launch path for every mode.**
+  - Quickplay: `DifficultySelect.StartGame()`. Tour: `TourTimelineMenu.StartSong()` → `EnterSong()`.
+  - Both enqueue `LoadGameplayParametersRoutine` with a `GameplayParameters` struct. **[static, seen in Player.log]**
+- **`GameplayParameters`** **[seen]**:
 
-## 3. Per-player gameplay objects
+  | Field | Quickplay | Tour |
+  |---|---|---|
+  | `Type` | `Quickplay` | `Campaign` |
+  | `Mode` | `Standard` | `Standard` |
+  | `Venue` | chosen venue | Tour venue (`Skatepark`) |
+  | `Song` / `SongSelection` | the song, not a playlist | the gig song |
+  | `SpeedPercentage` | 100 | 100 |
+  | `GlobalModifiers` | `None` | `None` |
 
-- Each player gets a `PlayerController` (one highway). Each controller builds its own engine **[static]**:
-  ```
-  FiveFretController.CreateEngine(Player player, Chart chart, InstrumentSelection instrumentSelection,
-      GameplayType gameplayType, GameplayMode gameplayMode, GuitarTrack noteTrack,
-      bool isMultiplayer, bool isReplay, NativeList<GameInput> trackerInputs, Tour tour, ILogger logger)
-  ```
-  Drums, vocals and gamepad controllers have the same shape.
-- **The Tour is handed to every engine, not to the session.** **[static]** Its meters are built with it too:
-  - `StarPowerProvider(..., ITour tour, ...)`
-  - `HealthBar(bool isMultiplayer, Difficulty, ITour tour, ...)`
-- **[seen]** in a 2-player Quickplay, one player on FiveFretRhythm Expert and one on FiveFretGuitar Easy:
-  - Each controller's `Part` and `GetInstrumentSelection` matched that player's own profile.
-  - Each engine had its own note count (497 / 306), base score, accuracy and judgement score.
-  - The band totals (score 90498, stars 3.61, health 0.935, notes 758/803) are across both players.
-- **[seen]** Even in Quickplay, `Player.log` prints `Set current streak from tour. Value: 0` and `Set SP Bonus Stats ...` **once per player** during gameplay setup. So the Tour-specific setup runs per engine, not once per session.
-- `Band` (`GameplayManager._band`) collects the engines (`_engines`) and computes band totals: score, streak, stars, health, and `_playersFailing`. **[static]** In Phase 1 it held 1 engine in Tour and 2 in a 2-player Quickplay. **[seen]**
-- `HealthBar` takes `isMultiplayer`, so health and fail rules differ between solo and band. **[static]** What the difference is: **[open]**.
+- **It holds no player list.** `GameplayManager.SpawnPlayers()` makes one `PlayerController`, highway and band engine for each player in `PlayerContainer`: 2 in the Quickplay runs, 1 in Tour. **[seen]**
+- So there's no separate "band launch" API. A Tour gig launch and a band launch differ only in `Type` and in how many players are joined. **[seen]**
+
+## 3. Per-player gameplay
+
+- Each controller builds its own engine with its own `Player`, `InstrumentSelection`, an `isMultiplayer` flag and the `Tour`. **[static]** That's `FiveFretController.CreateEngine(...)`; the other instruments have the same shape.
+- **[seen]** In the 2-player Quickplay (Porpus FiveFretRhythm Expert, Guest FiveFretGuitar Easy):
+  - Each controller's `Part` came from that player's profile.
+  - Each engine has its own note count (497 / 306), score, accuracy, judgement score and stage power.
+- `Band` adds the engines into band totals: score, streak, stars, health, notes hit. **[seen]** For example, score 90498 and 758/803 notes in the clean run.
+- **The game's Tour setup runs once per engine, in every mode.** **[seen]** `Player.log` prints `Set current streak from tour` and `Set SP Bonus Stats` once per player, in Quickplay too.
+- `GetTourStarMultiplier()` is per engine. **[seen]** It was 1 in the solo Tour gig.
 
 ## 4. Tour powers and modifiers: per player or global?
 
-- Inspirations, consumables, crowd desires and the boss mod are `Actor`s. They live in **one list on the Tour**: `Tour.Inspirations`, `Consumables`, `CrowdDesires`, `CurrentBossMod`. **[seen]**
-- Engines call them through `BaseMeter.RunActorEvent` / `RunActorStatFunction` / `RunActorCheck`, passing **the calling engine's own `EngineState`**. Examples: `GetScoreForGuitarNoteHit(ref EngineState, ...)` and `OnStreakBreak(ref EngineState, ...)`. **[static]**
-- **So effects are computed per player, by shared actor objects.** **[inferred]** With N engines, every actor runs once per engine with that player's state. Risks for co-op:
-  - **Shared actor state.** An actor that keeps its own counter or a "used" flag would mix players. Consumables are "used" Tour-wide (`ITour.UseActor(id)`, `RemoveConsumed()`), so one player's use may use it up for everyone. **[open]**
-  - **Single-player questions on `ITour`.** These assume one player:
-    - `GetInstrumentSelection()`: one instrument, difficulty and modifiers
-    - `IsLaneAvailable(lane)`: lane debuffs
-    - `IsLeftyFlipEnabled()`
-  - **Boss mods** reached the player as a per-player modifier in Phase 1 (`ShitUp` → `ToTheRight`). **[seen]** Whether a second player would also get it: **[open]**.
-- `IEngineControl.GetTourStarMultiplier()` exists per engine **[static]**, so the Tour's star multiplier is computed per player. 0.2.0 logs it per controller in Tour.
+- **Storage is global.** Inspirations, consumables, crowd desires and the boss mod are single lists on the Tour. **[seen]**
+- **Effects are per player.** Engines call each actor with their own `EngineState`, through `BaseMeter.RunActor*` and the hit logic. **[static]** With N engines, every actor runs once per engine, on that player's numbers. **[inferred]**
+- What assumes one player:
+  - **Instrument, difficulty and modifiers:** the Tour has one `GetInstrumentSelection()` and pushes it onto the player (§5). The boss mod reaches the player as a modifier (TOUR_MODEL §3).
+  - **`ITour.IsLaneAvailable`, `IsLeftyFlipEnabled`:** one answer for everyone. **[static]**
+  - **Consumables are used up Tour-wide** (`UseActor(id)`, `RemoveConsumed()`). **[static]** So one player's energy drink may be used up for the whole band. **[open]**
+  - **Actor-internal state** (counters inside an inspiration) would be shared by all engines. **[open]**, testable only with 2 players in Tour.
+- Nothing here assumes a single **highway**: highways, controllers and engines are per player in every mode. **[seen]**
 
-## 5. Where the Tour pushes its settings onto the player
+## 5. How the Tour pushes its settings onto the player
 
-- Phase 1 saw the player's difficulty, instrument and modifiers change to the Tour's values between `StartSong` and `SpawnPlayers`. **[seen]**
-- Candidates **[static]**:
-  - `Profile.set_Difficulty` (1 caller)
-  - `Profile.set_Modifiers` (9)
-  - `Profile.set_Instrument` (0, probably inlined)
-  - `PlayerContainer.SwapPlayerProfile`
-  - `GameplayManager.GetInstrumentSelection(Player)` reading the Tour's selection, which would mean no profile write at all
-- 0.2.0 logs `profile_changed` with a stack trace, and compares `tour.instrument_selection` against each controller's `selection_*` and `part`. **[open]** until the logs come back.
-- For co-op this decides whether each player keeps their own instrument and difficulty, or everyone gets the Tour's.
+- **[seen]** At `TourTimelineMenu.StartSong` the profile held the Quickplay choice (FiveFretRhythm / Expert).
+- At `SpawnPlayers` the **same profile object** (same `profile_ptr`) held the Tour's selection (FiveFretGuitar / Hard, equal to `Tour.GetInstrumentSelection()`).
+- No `SwapPlayerProfile` and no setter event fired in between. So the Tour writes its selection straight into the player's profile fields during launch.
+- The value stays written: the profile was still FiveFretGuitar / Hard after the run ended.
+- **[open]** whether it writes into every joined player or only slot 0. That can only be checked once a second player is let into a Tour (Phase 3).
+- **[open, minor]** The Tour's song picker fired `OnInstrumentSelected(FiveFretRhythm)` right after the song was confirmed, but the gig was played on FiveFretGuitar (`Tour._currentInstrument`). The hook's argument is probably the highlighted entry, not the confirmed choice. The human should confirm which part they picked.
 
 ## 6. Score and fail flow
 
-- During a song:
-  - `GameplayManager.OnPlayerFailed(PlayerController)` and `OnPlayerRecovered(PlayerController)` report per-player fail and recovery. `Band.OnPlayerFail` / `OnPlayerRecovered` count them. **[static]**
-  - The Tour fails out with `_isTourFailingOut`, `TOUR_FAIL_OUT_SECONDS`, the `TourFailedOut` event and `FailOutTourAsync()`. **[static]**
-  - Whether one player failing fails a co-op Tour gig, or only all players: **[open]**.
-- At song end:
-  - `Band.CreateResultStats()` returns a `ResultStats`, which `GameplayManager.SaveReplayAndStats(ResultStats)` saves. **[static]**
-  - `GameplayAnalyticsReporter.TrySubmit(controllers, GameplayParameters, ResultStats)` also takes it. **[static]**
-  - `ResultStats` couldn't be decompiled. 0.2.0 reads its properties by reflection (`gameplay_result_stats`).
-- Into the Tour: `Tour.FinishSong(SongEntry, TourSongResult)`. **`TourSongResult` holds a single `PlayerStats`.** **[seen]** A co-op gig needs a rule for turning N players' results into one: for example the band score, or the sum. That's a design decision for Phase 3.
-- Saving and uploads: `Band.SaveAllowance` (`Allowed`, `PartiallyDisabled`, `CompletelyDisabled`) and `Band.DisableSaves()` **[static]** may be the game's own switch for not saving a run's stats. Whether it covers leaderboard uploads: **[open]**. The upload path itself is `StartPerformanceServer` (RECON, TOUR_MODEL §7).
+- **Quickplay band fail rules [seen]:**
+  - When one player runs out of health, `GameplayManager.OnPlayerFailed(controller)` fires. That player can recover (`OnPlayerRecovered`) while the band plays on; this is a band save.
+  - When **both** players had failed (band health 0.01), **the song still played to the end** and `FinishSong` ran normally.
+  - Once anyone fails, `Band.SaveAllowance` switches from `Allowed` to `PartiallyDisabled` and `WasNearFailure` becomes true.
+  - `GameplayManager.FailOut()` and `FailOut(LocalPlayer)` never fired.
+- **Tour fail rules [seen]:**
+  - The single player's `OnPlayerFailed` already had `is_tour_failing_out = true`. So in a `Campaign` gig, **one player failing starts the Tour fail-out at once**. `FinishSong` followed 3 s later, `Tour.FinishSong` set `Fail`, and `FinishTour` ran 2.6 s after that.
+  - Again `FailOut()` didn't fire. The Tour path is `FailOutTourAsync` (an async method, not hookable under our rule).
+- **Result into the Tour [seen]:**
+  - `Tour.FinishSong(SongEntry, TourSongResult)` gets **one** `PlayerStats`: score 59923, stars 2.01, accuracy 0.42, max streak 25, failed = true.
+  - Those match the band totals of the gig, which for a solo gig are that player's numbers.
+  - A failed gig still adds its score: `TotalScore` 59923. `FinalScore` 119846 = 59923 × 2 (difficulty) × 1 (size).
+  - XP: `[TourXp] Added 80 XP (2 min, passed False, ...)`.
+- **Song end does not crash when hook #26 is off** (both sessions). The crash in step 2 came from that hook. It's removed in 0.2.1.
+- Online: `performance_server_active` was false everywhere, because the game was offline. Analytics were attempted after both Quickplay and Tour songs (`accepted=0, rejected=1`).
 
 ## 7. Other findings
 
-- The Tour overview has a "band setup" tab:
-  - Methods: `OverviewMenu.ShowBandSetupTab`, `OpenBandSetup`, `OpenBandSetupScreen`. **[static]**
-  - Data: `CampaignSave.BandMembersData` holds a guitarist, bassist, drummer and vocalist `BandMemberProfile`. **[static]**
-  - **[inferred]** These are the band's cosmetic personas, not players. **[open]** until someone opens the tab in-game.
-- `TourResultsScreen` (with `ContinueTour()`, `ExitTourAsync(...)`, `CrowdGoalsPanel`) is most likely the screen after a Tour gig (RECON question 4). **[static]**
+- The Tour overview's "band setup" tab and `CampaignSave.BandMembersData` (guitarist, bassist, drummer, vocalist personas) look cosmetic: `Persona Spawn ... PersonaInstrument='Guitarist'` lines in `Player.log`. **[inferred]**
+- `TourResultsScreen` is the likely post-gig screen (RECON question 4). **[static]**
+- Plugin cleanup in 0.2.1:
+  - The IL2CPP stack trace on `profile_changed` only printed its type name (`Il2CppSystem.Diagnostics.StackTrace`), so it was removed.
+  - Hook #26 was removed (it crashed the game).
 
-## 8. Integration approaches (provisional)
+## 8. Integration approach: recommendation and what the human decides
 
-**A. Let joined players into the Tour gig (preferred so far).**
-1. For a co-op run, skip `CampaignMenuManager.RemoveNewPlayer`.
-2. The unchanged Tour launch then spawns one highway per joined player, through the same `SpawnPlayers` Quickplay uses.
-3. Then fix up only what assumes one player:
-   - the settings push (§5)
-   - result merging into the single `TourSongResult` (§6)
-   - fail rules
-   - shared consumables (§4)
+### Recommended: A. Let joined players into the Tour's own gig launch
 
-Why: the launch path is already player-count agnostic (§2), and engines already take the Tour per player (§3). This means few hooks.
+Phase 3 MVP plan:
+1. **Let players 2–4 stay** in a co-op run: a prefix on `CampaignMenuManager.RemoveNewPlayer` that skips the kick. That's one hook (the kick happens in a single method, §1).
+2. **Launch unchanged.** `TourTimelineMenu.StartSong` and `SpawnPlayers` already spawn one highway and engine per joined player (§2–3). No launch hook is needed.
+3. **Settings:** decide per-player vs. Tour-forced (decision 2 below). Check at the first co-op launch what the push (§5) does to players 2–4.
+4. **Fail rule:** decide one-fails-all vs. band rules (decision 3). Today one fail ends the Tour (§6). A band rule needs a hook on the fail path. `OnPlayerFailed(PlayerController)` is hookable; the async fail-out isn't. The exact place is a Phase 3 task.
+5. **Result:** the Tour already takes one `PlayerStats` that matches the band totals (§6). Check whether it carries the band score with 2 players; if not, build it from the band totals.
+6. **Uploads:** block `StartPerformanceServer` / analytics for co-op runs (ground rule 2). Look at whether `Band.SaveAllowance` / `DisableSaves()` helps.
+7. **Fallback:** if anything throws, co-op turns off for that gig. The Tour then behaves as solo with the extra players removed.
 
-**B. Launch Tour gigs through the Quickplay band flow** (difficulty select → `StartGame`) and feed the result back.
+Why A:
+- The launch path is already player-count agnostic.
+- Engines already take the Tour per player.
+- The only hard stop for extra players is one menu method.
 
-Why not (so far): `GameplayParameters.Type` would no longer be `Campaign`. Tour actors, boss mods and the Tour result path would likely not apply. It would also need more hooks.
+The cost is a handful of hooks, and Tour gameplay (actors, boss mods, crowd desires, scoring) keeps working because `Type` stays `Campaign`.
 
-The recommendation will be finalized after the 0.2.0 logs.
+### Not recommended: B. Run Tour gigs through the Quickplay band flow
+
+The gig would go through difficulty select and `StartGame`, then the result would be fed back.
+
+Why not:
+- `Type` becomes `Quickplay`, so the Tour-specific engine setup, fail-out and `Tour.FinishSong` path don't run as in Tour.
+- We'd have to rebuild the result and the Tour state transitions ourselves, which means more hooks and more breakage on updates.
+- Its only upside is per-player instrument and difficulty for free. Approach A can get the same with decision 2.
+
+### Decisions for the human
+
+1. **Approach:** A (recommended) or B.
+2. **Instrument and difficulty in co-op:** each player picks their own, as in Quickplay, or everyone gets the Tour's selection.
+3. **Fail rule in co-op:** the run is lost when *any* player fails (today's Tour rule), or only when the *whole band* fails (Quickplay rule with saves).
+4. **Score into the Tour:** the band score as the game computes it (recommended, matches solo), or a scaled score so co-op isn't easier.

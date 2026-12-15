@@ -38,7 +38,7 @@ Same rules as Phase 1: read-only, applied one by one, each with its own `[Hooks]
 | 13 | same | `void UnregisterPlayer(int playerIndex)` | 1 | Prefix | `input_player_unregistered` | Player leaves (or is kicked) |
 | 14 | `RebirthClient.Common.Players.PlayerContainer` (RebirthClient.Common) | `void RemoveLocalPlayer(LocalPlayer player)` | 7 | Prefix | `player_removed` | Removal from the container, e.g. after #8 |
 | 15 | same | `void SwapPlayerProfile(Player player, Profile newProfile)` | 3 | Prefix | `player_profile_swapped` | Whole-profile replacement. Checks whether the Tour pushes its settings by swapping in a profile |
-| 16 | `RebirthClient.Common.Players.Profile` (RebirthClient.Common) | `Instrument Instrument { set; }` | 0 | Prefix, logs only changes | `profile_changed` | Per-player instrument. CallerCount 0: probably inlined, so this may never fire |
+| 16 | `RebirthClient.Common.Players.Profile` (RebirthClient.Common) | `Instrument Instrument { set; }` | 0 | Prefix, logs only changes | `profile_changed` | Per-player instrument. Fired once at startup; menu and Tour writes bypass it (BAND_MODEL §1) |
 | 17 | same | `Difficulty Difficulty { set; }` | 1 | Prefix, logs only changes | `profile_changed` | Per-player difficulty. Finds where the Tour pushes its difficulty (TOUR_MODEL §3) |
 | 18 | same | `NoteModifier Modifiers { set; }` | 9 | Prefix, logs only changes | `profile_changed` | Per-player modifiers, including the boss mod push |
 | 19 | `RebirthClient.Campaign.TourTimeline.SongSelection.SongSelectionSubMenu` (RebirthClient.Scenes) | `void OnInstrumentSelected(Instrument instrument)` | 1 | Prefix | `tour_instrument_picked` | Tour's per-song instrument pick (one choice for the whole gig) |
@@ -48,14 +48,14 @@ Same rules as Phase 1: read-only, applied one by one, each with its own `[Hooks]
 | 23 | same | `void OnPlayerRecovered(PlayerController controller)` | 2 | Postfix | `gameplay_player_recovered` | Per-player recovery (band save) |
 | 24 | same | `void FailOut(LocalPlayer localPlayer)` | 0 | Prefix | `gameplay_fail_out_player` | Fail-out of one local player |
 | 25 | same | `void FailOut()` | 3 | Prefix | `gameplay_fail_out` | Fail-out of the song/band |
-| 26 | same | `void SaveReplayAndStats(ResultStats resultStats)` | 1 | Prefix | `gameplay_result_stats` — **crashed the game in 0.2.0, keep it off** (`[Hooks] GameplayManager_SaveReplayAndStats = false`), see PROGRESS Phase 2 step 2 | The game's own song result with per-player stats. `ResultStats` couldn't be decompiled, so its properties are read by reflection on the interop wrapper, not by guessed names |
+| 26 | ~~same~~ | ~~`void SaveReplayAndStats(ResultStats resultStats)`~~ | 1 | — | — | **Removed in 0.2.1.** Its reflection dump of `ResultStats` crashed the game at song end in 0.2.0 (PROGRESS Phase 2 steps 2–3) |
 
 **Extra state read by 0.2.0** (no extra hooks; read inside #9, #10 and the hooks above):
 - `GameplayManager._gameplayParameters`: the launch config (type, mode, venue, song, speed, global modifiers). It has **no player list**; players come from `PlayerContainer`.
 - Per controller: `Part` (the controller's `InstrumentSelection`), stage power state, and the engine's base score, note index/count, accuracy, FC, judgement score and, in Tour only, `GetTourStarMultiplier()`.
 - Band: mode, players failing, near failure, `SaveAllowance`, party/band fail flags.
 - Tour: `GetInstrumentSelection()`, the Tour's single selection.
-- `profile_changed` carries an IL2CPP stack trace when `[Logging] ProfileChangeStacks = true`. A `{"trace":"profile_changed:stack"}` line is written first, so a crash in the stack walk is easy to spot.
+- 0.2.0 also attached an IL2CPP stack trace to `profile_changed`. It only printed its type name, so 0.2.1 removed it along with the `ProfileChangeStacks` option.
 
 ### Considered and not hooked
 

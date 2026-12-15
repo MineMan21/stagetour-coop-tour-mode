@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
 using RebirthCommon.Engine.Interfaces;
 using RebirthCommon.Info;
 using RebirthClient.Common;
@@ -215,65 +214,6 @@ internal static class StateDump
         ["layout"] = S(() => d.layout),
         ["device_id"] = S(() => d.deviceId),
     };
-
-    // ---------------------------------------------------------------- Generic
-
-    /// <summary>
-    /// Reads every public instance property declared on the object's interop wrapper type
-    /// (primitives, enums and strings by value; known result types mapped; anything else by type name).
-    /// Used for types the decompiler couldn't read (ResultStats), so no member names are guessed.
-    /// </summary>
-    public static Dictionary<string, object> Reflect(object o)
-    {
-        if (o == null) return null;
-        var result = new Dictionary<string, object> { ["$type"] = o.GetType().FullName };
-        var props = o.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
-        foreach (var prop in props.OrderBy(x => x.Name))
-        {
-            if (prop.GetIndexParameters().Length > 0 || !prop.CanRead) continue;
-            if (prop.Name.Contains("k__BackingField")) continue;
-            var pi = prop;
-            result[pi.Name] = S(() => ReflectValue(pi.GetValue(o)));
-        }
-        return result;
-    }
-
-    private static object ReflectValue(object v)
-    {
-        switch (v)
-        {
-            case null: return null;
-            case string or bool or int or uint or long or ulong or short or ushort or byte or sbyte or float or double:
-                return v;
-            case Enum e: return e.ToString();
-            case PlayerResultStats prs: return PlayerResult(prs);
-            case Il2CppList.List<PlayerResultStats> list: return Each(list, x => PlayerResult(x));
-            case Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<PlayerResultStats> arr:
-                return Enumerable.Range(0, arr.Length).Select(i => S(() => PlayerResult(arr[i]))).ToList();
-            default: return $"<{v.GetType().Name}>";
-        }
-    }
-
-    /// <summary>
-    /// Best-effort IL2CPP stack trace of the current call (the game's own frames, not ours).
-    /// Looked up by reflection so the build doesn't depend on the type being present.
-    /// </summary>
-    public static string Il2CppStack()
-    {
-        try
-        {
-            var t = AppDomain.CurrentDomain.GetAssemblies()
-                .Select(a => a.GetType("Il2CppSystem.Diagnostics.StackTrace", false))
-                .FirstOrDefault(x => x != null);
-            if (t == null) return "<no Il2CppSystem.Diagnostics.StackTrace>";
-            var st = Activator.CreateInstance(t);
-            return st?.ToString();
-        }
-        catch (Exception e)
-        {
-            return $"<err {e.GetType().Name}: {e.Message}>";
-        }
-    }
 
     // ---------------------------------------------------------------- Gameplay
 

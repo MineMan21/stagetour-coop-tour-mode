@@ -20,7 +20,6 @@ public class Plugin : BasePlugin
     internal static ConfigEntry<bool> LogStateToConsole;
     internal static ConfigEntry<bool> TraceHooks;
     internal static ConfigEntry<bool> BandLoggerEnabled;
-    internal static ConfigEntry<bool> ProfileChangeStacks;
 
     private Harmony _harmony;
 
@@ -42,8 +41,7 @@ public class Plugin : BasePlugin
 
         BandLoggerEnabled = Config.Bind("Logging", "BandLogger", true,
             "Phase 2 research logger: join/leave, device assignment, per-player settings, band launch, fails and per-player results. Read-only. Needs TourLogger = true.");
-        ProfileChangeStacks = Config.Bind("Logging", "ProfileChangeStacks", true,
-            "Add the game's IL2CPP stack trace to each profile_changed event, to find where the Tour pushes its settings onto players. Turn off if it crashes or is too slow.");
+
 
         Log.LogInfo($"{PluginInfo.NAME} {PluginInfo.VERSION} loading");
         if (!Enabled.Value)
@@ -62,7 +60,6 @@ public class Plugin : BasePlugin
             ApplyHooks(TourLoggerPatches.All, "Tour logger", ref ok, ref failed, ref skipped);
             if (BandLoggerEnabled.Value)
             {
-                BandLoggerPatches.CaptureStacks = ProfileChangeStacks.Value;
                 ApplyHooks(BandLoggerPatches.All, "Band logger", ref ok, ref failed, ref skipped);
             }
             Log.LogInfo($"Loggers: {ok} hooks applied, {failed} failed, {skipped} off in config.");
